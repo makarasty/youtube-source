@@ -9,6 +9,7 @@ import dev.lavalink.youtube.CannotBeLoaded;
 import dev.lavalink.youtube.RemotePoToken;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.clients.skeleton.StreamingNonMusicClient;
+import dev.lavalink.youtube.oauth.OauthClient;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.util.EntityUtils;
@@ -139,7 +140,7 @@ public class Tv extends StreamingNonMusicClient {
                                 @NotNull HttpInterface httpInterface,
                                 @NotNull String videoId) throws IOException {
 
-        oauthPlayback = oauthPlaybackMode != null ? oauthPlaybackMode : source.getOauth2Handler().isEnabled();
+        oauthPlayback = oauthPlaybackMode != null ? oauthPlaybackMode : !source.getOauth2Handler().getTokens(OauthClient.TV).isEmpty();
 
         log.debug("Preparing TVHTML5{} playback with {}", legacyPlayback ? " legacy" : "", oauthPlayback ? "OAuth" : "visitor data and PoToken");
 
@@ -198,8 +199,8 @@ public class Tv extends StreamingNonMusicClient {
     }
 
     @Override
-    public boolean supportsOAuth() {
-        return oauthPlaybackMode == null || oauthPlaybackMode;
+    public OauthClient getOauthClient() {
+        return oauthPlaybackMode == null || oauthPlaybackMode ? OauthClient.TV : null;
     }
 
     @Override

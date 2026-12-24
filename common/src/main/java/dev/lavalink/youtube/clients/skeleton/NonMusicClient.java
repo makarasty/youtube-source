@@ -4,7 +4,10 @@ import com.sedmelluq.discord.lavaplayer.tools.*;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException.Severity;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpClientTools;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
-import com.sedmelluq.discord.lavaplayer.track.*;
+import com.sedmelluq.discord.lavaplayer.track.AudioItem;
+import com.sedmelluq.discord.lavaplayer.track.AudioReference;
+import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
+import com.sedmelluq.discord.lavaplayer.track.BasicAudioPlaylist;
 import dev.lavalink.youtube.CannotBeLoaded;
 import dev.lavalink.youtube.OptionDisabledException;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
@@ -117,7 +120,7 @@ public abstract class NonMusicClient implements Client {
 
         // Skip embed workaround for OAuth-supporting clients to avoid EMBEDDER_IDENTITY_DENIED errors.
         // OAuth authentication should be sufficient without pretending to be an embedded player.
-        if (isEmbedded() || (!supportsOAuth() && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
+        if (isEmbedded() || (getOauthClient() == null && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
             config.withClientField("clientScreen", "EMBED")
                 .withThirdPartyEmbedUrl(DEFAULT_EMBED_URL);
         }
@@ -133,7 +136,7 @@ public abstract class NonMusicClient implements Client {
         }
 
         // For embedded clients, fetch and include encryptedHostFlags to avoid playback restrictions.
-        if (isEmbedded() || (!supportsOAuth() && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
+        if (isEmbedded() || (getOauthClient() == null && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
             String encryptedHostFlags = fetchEncryptedHostFlags(videoId);
             if (encryptedHostFlags != null) {
                 config.withEncryptedHostFlags(encryptedHostFlags);

@@ -11,6 +11,7 @@ import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.YoutubeSourceOptions;
 import dev.lavalink.youtube.clients.ClientOptions;
 import dev.lavalink.youtube.clients.skeleton.Client;
+import dev.lavalink.youtube.oauth.OauthClient;
 import lavalink.server.config.RateLimitConfig;
 import lavalink.server.config.ServerConfig;
 import org.slf4j.Logger;
@@ -140,6 +141,22 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         }
     }
 
+    private void configureOauth(YoutubeAudioSourceManager source, OauthClient client, YoutubeOauthClientsConfig config) {
+        if (config == null) {
+            return;
+        }
+
+        String refreshToken = config.getRefreshToken();
+
+        // useOauth2 throws on an empty token, which would stop Lavalink from starting.
+        if (refreshToken != null && !refreshToken.isEmpty()) {
+            log.debug("Configuring '{}' OAuth integration with token: \"{}\"", client, refreshToken);
+            source.useOauth2(client, refreshToken);
+        } else if (!config.getSkipInitialization()) {
+            source.getOauth2Handler().initialize(client);
+        }
+    }
+
     @Override
     public AudioPlayerManager configure(AudioPlayerManager audioPlayerManager) {
         if (youtubeConfig != null && !youtubeConfig.getEnabled()) {
@@ -203,12 +220,23 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
             source.setPlaylistPageCount(playlistLoadLimit);
         }
 
+        // TODO: Check config layout.
+        // TODO: Check rest routes serialize OauthToken properly.
+
         if (youtubeConfig != null && youtubeConfig.getOauth() != null) {
             YoutubeOauthConfig oauthConfig = youtubeConfig.getOauth();
 
             if (oauthConfig.getEnabled()) {
-                log.debug("Configuring youtube oauth integration with token: \"{}\" skipInitialization: {}", oauthConfig.getRefreshToken(), oauthConfig.getSkipInitialization());
-                source.useOauth2(oauthConfig.getRefreshToken(), oauthConfig.getSkipInitialization());
+                YoutubeOauthClientsConfig tvConfig = oauthConfig.getTv();
+                YoutubeOauthClientsConfig vrConfig = oauthConfig.getVr();
+
+                if (tvConfig == null && vrConfig == null) {
+                    // a bare "enabled: true" starts the TV sign-in, as it did before 2.0
+                    tvConfig = new YoutubeOauthClientsConfig();
+                }
+
+                configureOauth(source, OauthClient.TV, tvConfig);
+                configureOauth(source, OauthClient.VR, vrConfig);
             }
         }
 

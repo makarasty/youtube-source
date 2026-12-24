@@ -2,30 +2,48 @@ package dev.lavalink.youtube.plugin;
 
 public class YoutubeOauthConfig {
     private boolean enabled = false;
-    private String refreshToken;
-    private boolean skipInitialization = false;
+    private YoutubeOauthClientsConfig tv;
+    private YoutubeOauthClientsConfig vr;
 
     public boolean getEnabled() {
         return enabled;
     }
 
-    public String getRefreshToken() {
-        return refreshToken;
+    public YoutubeOauthClientsConfig getTv() {
+        return tv;
     }
 
-    public boolean getSkipInitialization() {
-        return skipInitialization;
+    public YoutubeOauthClientsConfig getVr() {
+        return vr;
     }
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
     }
 
+    public void setTv(YoutubeOauthClientsConfig tv) {
+        this.tv = tv;
+    }
+
+    public void setVr(YoutubeOauthClientsConfig vr) {
+        this.vr = vr;
+    }
+
+    // Before 2.0 these two keys sat directly under `oauth` and meant the TV client.
+    // They still bind, so an application.yml written for 1.x keeps its token.
     public void setRefreshToken(String refreshToken) {
-        this.refreshToken = refreshToken;
+        tvOrNew().setRefreshToken(refreshToken);
     }
 
     public void setSkipInitialization(boolean skipInitialization) {
-        this.skipInitialization = skipInitialization;
+        tvOrNew().setSkipInitialization(skipInitialization);
+    }
+
+    private YoutubeOauthClientsConfig tvOrNew() {
+        if (tv == null) {
+            tv = new YoutubeOauthClientsConfig();
+        }
+
+        return tv;
     }
 }
