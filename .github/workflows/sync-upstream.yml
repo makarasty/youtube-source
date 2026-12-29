@@ -56,7 +56,7 @@ jobs:
       FAILED: ${{ contains(needs.*.result, 'failure') }}
     steps:
       - run: |
-          open=$(gh issue list --state open --search "$TITLE in:title" --json number -q '.[0].number')
+          open=$(gh issue list --state open --search "$TITLE in:title" --json number -q '.[0].number' || true) # fails while Issues are off in the repo settings
           if [ "$FAILED" = true ] && [ -z "$open" ]; then
             gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" \
               --body "The nightly merge of upstream failed, no new builds come out until it is fixed: $RUN"
