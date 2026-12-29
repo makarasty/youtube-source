@@ -6,6 +6,7 @@ import com.sedmelluq.discord.lavaplayer.tools.DataFormatTools;
 import com.sedmelluq.discord.lavaplayer.tools.ExceptionTools;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException.Severity;
+import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpClientTools;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterfaceManager;
@@ -35,6 +36,8 @@ import dev.lavalink.youtube.oauth.YoutubeOauth2Handler;
 import dev.lavalink.youtube.track.YoutubeAudioTrack;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.methods.HttpPost;
+import org.apache.http.entity.StringEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -361,6 +364,8 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
 
                         return (client) -> client.loadPlaylist(this, httpInterface, playlistId, null);
                     }
+                } else if (urlInfo.path.startsWith("/browse/MPREb_")) {
+                    return getRouter(httpInterface, resolveAlbumUrl(httpInterface, urlInfo.path.substring("/browse/".length())));
                 } else if ("/watch_videos".equals(urlInfo.path)) {
                     String videoIds = urlInfo.parameters.get("video_ids");
 
@@ -402,6 +407,34 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
         }
 
         return null;
+    }
+
+    /**
+     * YouTube Music links an album by its own id, but tracks can only be listed by the id of its playlist.
+     * @return The playlist URL of the album.
+     */
+    @NotNull
+    private String resolveAlbumUrl(@NotNull HttpInterface httpInterface, @NotNull String albumId) {
+        HttpPost request = new HttpPost(Client.MUSIC_API_BASE_URL + "/browse?prettyPrint=false");
+        request.setHeader("Referer", "music.youtube.com");
+        request.setEntity(new StringEntity(Music.BASE_CONFIG.copy()
+            .withRootField("browseId", albumId)
+            .setAttributes(httpInterface)
+            .toJsonString(), "UTF-8"));
+
+        try (CloseableHttpResponse response = httpInterface.execute(request)) {
+            HttpClientTools.assertSuccessWithContent(response, "album response");
+            String url = JsonBrowser.parse(response.getEntity().getContent())
+                .get("microformat").get("microformatDataRenderer").get("urlCanonical").text();
+
+            if (url == null || !url.contains("/playlist?list=")) {
+                throw new FriendlyException("This album does not exist.", Severity.COMMON, null);
+            }
+
+            return url;
+        } catch (IOException e) {
+            throw ExceptionTools.toRuntimeException(e);
+        }
     }
 
     @Nullable
