@@ -9,6 +9,8 @@ public class YoutubeSourceOptions {
     private String remoteCipherUrl;
     private String remoteCipherPassword;
     private String remoteCipherUserAgent;
+    private String remotePoTokenUrl;
+    private String remotePoTokenPassword;
 
     public boolean isAllowSearch() {
         return allowSearch;
@@ -57,5 +59,23 @@ public class YoutubeSourceOptions {
         return remoteCipherUserAgent;
     }
 
+    /**
+     * @param url The endpoint of a bgutil-ytdlp-pot-provider, e.g. http://127.0.0.1:4416/get_pot
+     */
+    public YoutubeSourceOptions setRemotePoToken(String url, @Nullable String password) {
+        this.remotePoTokenUrl = url;
+        this.remotePoTokenPassword = password;
+        return this;
+    }
+
+    @Nullable
+    public String getRemotePoTokenUrl() {
+        return remotePoTokenUrl;
+    }
+
+    @Nullable
+    public String getRemotePoTokenPassword() {
+        return remotePoTokenPassword;
+    }
 
 }

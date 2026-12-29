@@ -26,6 +26,7 @@ import dev.lavalink.youtube.clients.skeleton.Client;
 import dev.lavalink.youtube.exceptions.AllClientsFailedException;
 import dev.lavalink.youtube.exceptions.CannotBeLoaded;
 import dev.lavalink.youtube.exceptions.ClientException;
+import dev.lavalink.youtube.http.RemotePoToken;
 import dev.lavalink.youtube.http.YoutubeAccessTokenTracker;
 import dev.lavalink.youtube.http.YoutubeHttpContextFilter;
 import dev.lavalink.youtube.oauth.OauthClient;
@@ -89,6 +90,7 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
 
     protected YoutubeHttpContextFilter contextFilter;
     protected CipherManager cipherManager;
+    protected final RemotePoToken remotePoToken;
 
     public YoutubeAudioSourceManager() {
         this(true);
@@ -168,6 +170,27 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
             this.cipherManager = new RemoteCipherManager(options.getRemoteCipherUrl());
         } else {
             this.cipherManager = new LocalSignatureCipherManager();
+        }
+
+        this.remotePoToken = DataFormatTools.isNullOrEmpty(options.getRemotePoTokenUrl())
+            ? null
+            : new RemotePoToken(options.getRemotePoTokenUrl(), options.getRemotePoTokenPassword());
+    }
+
+    /**
+     * @return A poToken minted for the given video, or null if no remote service is set or it failed.
+     */
+    @Nullable
+    public String fetchPoToken(@NotNull HttpInterface httpInterface, @NotNull String videoId) {
+        if (remotePoToken == null) {
+            return null;
+        }
+
+        try {
+            return remotePoToken.fetch(httpInterface, videoId);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Playing {} without a poToken, the remote service failed: {}", videoId, e.toString());
+            return null;
         }
     }
 

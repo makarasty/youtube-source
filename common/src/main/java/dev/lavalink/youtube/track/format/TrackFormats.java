@@ -5,6 +5,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.stream.Collectors;
 
 import static com.sedmelluq.discord.lavaplayer.container.Formats.MIME_AUDIO_WEBM;
 
@@ -84,6 +85,15 @@ public class TrackFormats {
         }
 
         return bestFormat;
+    }
+
+    /**
+     * @return The best format that has a plain URL, or {@code null} if every format needs SABR.
+     */
+    @Nullable
+    public StreamFormat getBestDirectFormat() {
+        List<StreamFormat> direct = formats.stream().filter(format -> !format.isSabr()).collect(Collectors.toList());
+        return direct.isEmpty() ? null : new TrackFormats(direct, playerScriptUrl).getBestFormat();
     }
 
     private static boolean isBetterFormat(StreamFormat format, StreamFormat other) {

@@ -169,6 +169,7 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
 
             Pot pot = youtubeConfig.getPot();
             YoutubeRemoteCipherConfig cipherConfig = youtubeConfig.getRemoteCipher();
+            YoutubeRemotePoTokenConfig remotePotConfig = youtubeConfig.getRemotePot();
 
             if (pot != null) {
                 String token = pot.getToken();
@@ -185,6 +186,11 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
             if (cipherConfig != null && cipherConfig.getUrl() != null) {
                 log.info("Using remote cipher server with URL \"{}\"", cipherConfig.getUrl());
                 sourceOptions.setRemoteCipher(cipherConfig.getUrl(), cipherConfig.getPassword(), cipherConfig.getUserAgent());
+            }
+
+            if (remotePotConfig != null && remotePotConfig.getUrl() != null) {
+                log.info("Using remote poToken service with URL \"{}\"", remotePotConfig.getUrl());
+                sourceOptions.setRemotePoToken(remotePotConfig.getUrl(), remotePotConfig.getPassword());
             }
         }
 

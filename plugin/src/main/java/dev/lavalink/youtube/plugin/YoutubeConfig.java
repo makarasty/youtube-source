@@ -15,6 +15,7 @@ public class YoutubeConfig {
     private boolean allowDirectVideoIds = true;
     private boolean allowDirectPlaylistIds = true;
     private YoutubeRemoteCipherConfig remoteCipher;
+    private YoutubeRemotePoTokenConfig remotePot;
     private Pot pot = null;
     private String[] clients;
     private Map<String, ClientOptions> clientOptions = new HashMap<>();
@@ -90,6 +91,14 @@ public class YoutubeConfig {
 
     public void setRemoteCipher(YoutubeRemoteCipherConfig remoteCipher) {
         this.remoteCipher = remoteCipher;
+    }
+
+    public YoutubeRemotePoTokenConfig getRemotePot() {
+        return remotePot;
+    }
+
+    public void setRemotePot(YoutubeRemotePoTokenConfig remotePot) {
+        this.remotePot = remotePot;
     }
 
 }

@@ -15,7 +15,7 @@ import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
 import dev.lavalink.youtube.*;
 import dev.lavalink.youtube.utils.UrlTools;
 import dev.lavalink.youtube.utils.UrlTools.UrlInfo;
-import dev.lavalink.youtube.cipher.ScriptExtractionException;
+import dev.lavalink.youtube.clients.Web;
 import dev.lavalink.youtube.clients.skeleton.Client;
 import dev.lavalink.youtube.sabr.FormatId;
 import dev.lavalink.youtube.sabr.SabrClientInfo;
@@ -55,11 +55,6 @@ import static dev.lavalink.youtube.oauth.OauthConstants.OAUTH_INJECT_CONTEXT_ATT
  */
 public class YoutubeAudioTrack extends DelegatedAudioTrack {
   private static final Logger log = LoggerFactory.getLogger(YoutubeAudioTrack.class);
-
-  // This field is used to determine at what point should a stream be discarded.
-  // If an error is thrown and the executor's position is larger than this number,
-  // the stream URL will not be renewed.
-  public static long BAD_STREAM_POSITION_THRESHOLD_MS = 3000;
 
   private final YoutubeAudioSourceManager sourceManager;
 
@@ -124,20 +119,8 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
         } catch (CannotBeLoaded e) {
           throw e;
         } catch (Exception e) {
-          if (e instanceof ScriptExtractionException) {
-            // If we're still early in playback, we can try another client
-            if (localExecutor.getPosition() >= BAD_STREAM_POSITION_THRESHOLD_MS) {
-              throw e;
-            }
-          } else if ("Not success status code: 403".equals(e.getMessage()) ||
-                  "Invalid status code for player api response: 400".equals(e.getMessage())) {
-            // As long as the executor position has not surpassed the threshold for which
-            // a stream is considered unrecoverable, we can try to renew the playback URL with
-            // another client.
-            if (localExecutor.getPosition() >= BAD_STREAM_POSITION_THRESHOLD_MS) {
-              throw e;
-            }
-          }
+          log.debug("Client {} failed at {} ms", client.getIdentifier(), localExecutor.getPosition(), e);
+          keepPosition(localExecutor);
           exceptions.add(new ClientException(e.getMessage(), client, e));
         }
       }
@@ -147,6 +130,18 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
       }
     } catch (CannotBeLoaded e) {
       throw ExceptionTools.wrapUnfriendlyExceptions("This video is unavailable", Severity.SUSPICIOUS, e.getCause());
+    }
+  }
+
+  /**
+   * A new stream starts at 0, so without this a track that fails midway would start over for the listener.
+   * Does nothing for livestreams, which are not seekable.
+   */
+  private static void keepPosition(LocalAudioTrackExecutor localExecutor) {
+    long position = localExecutor.getPosition();
+
+    if (position > 0) {
+      localExecutor.setPosition(position);
     }
   }
 
@@ -163,8 +158,23 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     StreamFormat format = formats.getBestFormat();
 
     if (format.isSabr()) {
-      processSabr(localExecutor, httpInterface, client, formats, format);
-      return;
+      try {
+        processSabr(localExecutor, httpInterface, client, formats, format);
+        return;
+      } catch (Exception e) {
+        // YouTube ends SABR streams it does not trust after about a minute. The same response often has
+        // a plain itag 18 URL, which plays to the end.
+        StreamFormat directFormat = formats.getBestDirectFormat();
+
+        if (directFormat == null) {
+          throw e;
+        }
+
+        log.debug("SABR failed for client {} at {} ms, continuing with itag {}", client.getIdentifier(),
+            localExecutor.getPosition(), directFormat.getItag(), e);
+        keepPosition(localExecutor);
+        format = directFormat;
+      }
     }
 
     FormatWithUrl augmentedFormat = augmentFormatWithUrl(httpInterface, client, formats, format);
@@ -212,7 +222,14 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
 
     URI resolvedUrl = resolveSabrUrl(httpInterface, client, formats, format, serverAbrStreamingUrl);
     byte[] ustreamerBytes = decodeBase64(ustreamerConfig);
-    byte[] poTokenBytes = client.getPoToken() != null ? decodeBase64(client.getPoToken()) : null;
+    // Tokens from the remote service are made by a browser script, so only the WEB family can use them.
+    String poToken = client instanceof Web ? sourceManager.fetchPoToken(httpInterface, getIdentifier()) : null;
+
+    if (poToken == null) {
+      poToken = client.getPoToken();
+    }
+
+    byte[] poTokenBytes = poToken != null ? decodeBase64(poToken) : null;
     FormatId formatId = new FormatId(format.getItag(), format.getLastModified(), format.getXtags());
 
     log.debug("Starting SABR track from client {} (itag {}): {}", client.getIdentifier(), format.getItag(), resolvedUrl);
