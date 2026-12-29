@@ -6,9 +6,9 @@ import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
-import dev.lavalink.youtube.CannotBeLoaded;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.clients.ClientOptions;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
 import dev.lavalink.youtube.oauth.OauthClient;
 import dev.lavalink.youtube.sabr.SabrClientInfo;
 import dev.lavalink.youtube.track.format.TrackFormats;
@@ -151,13 +151,6 @@ public interface Client {
         return resolvedPlaybackUri;
     }
 
-    @NotNull
-    default URI transformPlaybackUri(@NotNull URI originalUri,
-                                     @NotNull URI resolvedPlaybackUri,
-                                     @Nullable String poToken) {
-        return transformPlaybackUri(originalUri, resolvedPlaybackUri);
-    }
-
     /**
      * Builds an audio track with the given parameters.
      * Hint: You can use {@link YoutubeAudioSourceManager#buildAudioTrack(AudioTrackInfo)} to
@@ -244,20 +237,11 @@ public interface Client {
     }
 
     /**
-     * @return true only when this client expects SABR formats.
+     * @return The poToken to include within SABR streaming requests, or {@code null}.
      */
-    default boolean supportsSabrPlayback() {
-        return false;
-    }
-
     @Nullable
     default String getPoToken() {
         return null;
-    }
-
-    default void preparePlayback(@NotNull YoutubeAudioSourceManager source,
-                                 @NotNull HttpInterface httpInterface,
-                                 @NotNull String videoId) throws IOException {
     }
 
     void setPlaylistPageCount(int count);

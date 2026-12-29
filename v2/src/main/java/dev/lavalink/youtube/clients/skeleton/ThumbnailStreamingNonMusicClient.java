@@ -4,7 +4,7 @@ import com.sedmelluq.discord.lavaplayer.tools.DataFormatTools;
 import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
 import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
-import dev.lavalink.youtube.CannotBeLoaded;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.cipher.CipherManager.CachedPlayerScript;
 import dev.lavalink.youtube.track.format.StreamFormat;
@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static com.sedmelluq.discord.lavaplayer.tools.DataFormatTools.decodeUrlEncodedItems;
@@ -69,7 +70,7 @@ public abstract class ThumbnailStreamingNonMusicClient extends ThumbnailNonMusic
             log.warn("Loading formats either failed to load or were skipped due to missing fields, json: {}", streamingData.format());
         }
 
-        return new TrackFormats(formats, playerScript.url, source.isAllowAutoDubbedAudio());
+        return new TrackFormats(formats, playerScript.url);
     }
 
     protected boolean extractFormat(@NotNull JsonBrowser formatJson,
@@ -92,15 +93,21 @@ public abstract class ThumbnailStreamingNonMusicClient extends ThumbnailNonMusic
 
         try {
             long contentLength = formatJson.get("contentLength").asLong(CONTENT_LENGTH_UNKNOWN);
+            int itag = (int) formatJson.get("itag").asLong(-1);
+            // e.g. "Spanish (US) original". Audio description tracks are left out, as yt-dlp does.
+            String audioTrackName = formatJson.get("audioTrack").get("displayName").safeText().toLowerCase(Locale.ROOT);
 
             if (contentLength == CONTENT_LENGTH_UNKNOWN && !isLive) {
                 log.debug("Track is not a live stream, but no contentLength in format {}, skipping", formatJson.format());
                 return true; // this isn't considered fatal.
             }
 
+            long lastModified = formatJson.get("lastModified").asLong(0);
+            String xtags = formatJson.get("xtags").text();
+
             formats.add(new StreamFormat(
                 ContentType.parse(formatJson.get("mimeType").text()),
-                (int) formatJson.get("itag").asLong(-1L),
+                itag,
                 formatJson.get("bitrate").asLong(Units.BITRATE_UNKNOWN),
                 contentLength,
                 formatJson.get("audioChannels").asLong(2),
@@ -109,8 +116,10 @@ public abstract class ThumbnailStreamingNonMusicClient extends ThumbnailNonMusic
                 cipherInfo.get("s"),
                 cipherInfo.getOrDefault("sp", DEFAULT_SIGNATURE_KEY),
                 formatJson.get("audioTrack").get("audioIsDefault").asBoolean(true),
-                formatJson.get("audioTrack").get("isAutoDubbed").asBoolean(false),
-                formatJson.get("isDrc").asBoolean(false)
+                audioTrackName.contains("original") && !audioTrackName.contains("descriptive"),
+                formatJson.get("isDrc").asBoolean(false),
+                lastModified,
+                xtags
             ));
 
             return true;

@@ -4,7 +4,7 @@ import com.sedmelluq.discord.lavaplayer.tools.DataFormatTools;
 import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
 import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
-import dev.lavalink.youtube.CannotBeLoaded;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.cipher.CipherManager.CachedPlayerScript;
 import dev.lavalink.youtube.clients.ClientConfig;
@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static com.sedmelluq.discord.lavaplayer.tools.DataFormatTools.decodeUrlEncodedItems;
@@ -29,7 +30,7 @@ import static com.sedmelluq.discord.lavaplayer.tools.Units.CONTENT_LENGTH_UNKNOW
 public abstract class StreamingNonMusicClient extends NonMusicClient {
     private static final Logger log = LoggerFactory.getLogger(StreamingNonMusicClient.class);
 
-    protected static String DEFAULT_SIGNATURE_KEY = "signature";
+    public static final String DEFAULT_SIGNATURE_KEY = "signature";
 
     @Override
     @Nullable
@@ -43,7 +44,6 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
     public TrackFormats loadFormats(@NotNull YoutubeAudioSourceManager source,
                                     @NotNull HttpInterface httpInterface,
                                     @NotNull String videoId) throws CannotBeLoaded, IOException {
-        preparePlayback(source, httpInterface, videoId);
         JsonBrowser json = loadTrackInfoFromInnertube(source, httpInterface, videoId, null, true);
         JsonBrowser playabilityStatus = json.get("playabilityStatus");
         JsonBrowser videoDetails = json.get("videoDetails");
@@ -69,41 +69,21 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
             .text();
 
         // SABR playback is only possible when both the streaming URL and ustreamer config are present.
-        boolean sabrFieldsAvailable = !DataFormatTools.isNullOrEmpty(serverAbrStreamingUrl)
+        boolean sabrAvailable = !DataFormatTools.isNullOrEmpty(serverAbrStreamingUrl)
             && !DataFormatTools.isNullOrEmpty(ustreamerConfig);
-        boolean sabrAvailable = supportsSabrPlayback() && sabrFieldsAvailable;
-        boolean preferSabr = sabrAvailable && preferSabrPlayback();
 
         List<StreamFormat> formats = new ArrayList<>();
         boolean anyFailures = false;
 
         for (JsonBrowser merged : mergedFormats.values()) {
-            if (!extractFormat(merged, formats, isLive, preferSabr)) {
+            if (!extractFormat(merged, formats, isLive, sabrAvailable)) {
                 anyFailures = true;
             }
         }
 
         for (JsonBrowser adaptive : adaptiveFormats.values()) {
-            if (!extractFormat(adaptive, formats, isLive, preferSabr)) {
+            if (!extractFormat(adaptive, formats, isLive, sabrAvailable)) {
                 anyFailures = true;
-            }
-        }
-
-        if (formats.isEmpty() && sabrAvailable && !preferSabr) {
-            log.debug("Client '{}' has no direct formats; falling back to SABR.", getIdentifier());
-            formats.clear();
-            anyFailures = false;
-
-            for (JsonBrowser merged : mergedFormats.values()) {
-                if (!extractFormat(merged, formats, isLive, true)) {
-                    anyFailures = true;
-                }
-            }
-
-            for (JsonBrowser adaptive : adaptiveFormats.values()) {
-                if (!extractFormat(adaptive, formats, isLive, true)) {
-                    anyFailures = true;
-                }
             }
         }
 
@@ -111,11 +91,7 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
             log.warn("Loading formats either failed to load or were skipped due to missing fields, json: {}", streamingData.format());
         }
 
-        return new TrackFormats(formats, playerScript.url, source.isAllowAutoDubbedAudio(), serverAbrStreamingUrl, ustreamerConfig, getPoToken());
-    }
-
-    protected boolean preferSabrPlayback() {
-        return true;
+        return new TrackFormats(formats, playerScript.url, serverAbrStreamingUrl, ustreamerConfig);
     }
 
     protected boolean extractFormat(JsonBrowser formatJson,
@@ -155,6 +131,8 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
         try {
             long contentLength = formatJson.get("contentLength").asLong(CONTENT_LENGTH_UNKNOWN);
             int itag = (int) formatJson.get("itag").asLong(-1);
+            // e.g. "Spanish (US) original". Audio description tracks are left out, as yt-dlp does.
+            String audioTrackName = formatJson.get("audioTrack").get("displayName").safeText().toLowerCase(Locale.ROOT);
 
             // itag 18 is a legacy format which doesn't have a (valid) content length field.
             if (contentLength == CONTENT_LENGTH_UNKNOWN && !isLive && itag != 18) {
@@ -176,7 +154,7 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
                 cipherInfo.get("s"),
                 cipherInfo.getOrDefault("sp", DEFAULT_SIGNATURE_KEY),
                 formatJson.get("audioTrack").get("audioIsDefault").asBoolean(true),
-                formatJson.get("audioTrack").get("isAutoDubbed").asBoolean(false),
+                audioTrackName.contains("original") && !audioTrackName.contains("descriptive"),
                 formatJson.get("isDrc").asBoolean(false),
                 lastModified,
                 xtags

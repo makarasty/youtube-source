@@ -4,17 +4,17 @@ import com.sedmelluq.discord.lavaplayer.tools.*;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException.Severity;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpClientTools;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
-import com.sedmelluq.discord.lavaplayer.track.AudioItem;
-import com.sedmelluq.discord.lavaplayer.track.AudioReference;
-import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
-import com.sedmelluq.discord.lavaplayer.track.BasicAudioPlaylist;
-import dev.lavalink.youtube.CannotBeLoaded;
-import dev.lavalink.youtube.OptionDisabledException;
+import com.sedmelluq.discord.lavaplayer.track.*;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
+import dev.lavalink.youtube.exceptions.OptionDisabledException;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.cipher.CipherManager;
 import dev.lavalink.youtube.cipher.CipherManager.CachedPlayerScript;
 import dev.lavalink.youtube.clients.ClientConfig;
+import dev.lavalink.youtube.parsing.Metadata;
 import dev.lavalink.youtube.track.TemporalInfo;
+import dev.lavalink.youtube.utils.JsonTools;
+import dev.lavalink.youtube.utils.StringTools;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
@@ -48,7 +48,6 @@ public abstract class NonMusicClient implements Client {
 
     protected static String WEB_PLAYER_PARAMS = "2AMB";
     protected static String MOBILE_PLAYER_PARAMS = "CgIIAdgDAQ%3D%3D";
-    protected static final String DEFAULT_EMBED_URL = "https://google.com";
 
     protected int playlistPageCount = 6;
 
@@ -120,9 +119,9 @@ public abstract class NonMusicClient implements Client {
 
         // Skip embed workaround for OAuth-supporting clients to avoid EMBEDDER_IDENTITY_DENIED errors.
         // OAuth authentication should be sufficient without pretending to be an embedded player.
-        if (isEmbedded() || (getOauthClient() == null && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
+        if (getOauthClient() == null && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE)) {
             config.withClientField("clientScreen", "EMBED")
-                .withThirdPartyEmbedUrl(DEFAULT_EMBED_URL);
+                .withThirdPartyEmbedUrl("https://google.com");
         }
 
         config.withRootField("videoId", videoId)
@@ -136,7 +135,7 @@ public abstract class NonMusicClient implements Client {
         }
 
         // For embedded clients, fetch and include encryptedHostFlags to avoid playback restrictions.
-        if (isEmbedded() || (getOauthClient() == null && (status == null || status != PlayabilityStatus.NON_EMBEDDABLE))) {
+        if (isEmbedded()) {
             String encryptedHostFlags = fetchEncryptedHostFlags(videoId);
             if (encryptedHostFlags != null) {
                 config.withEncryptedHostFlags(encryptedHostFlags);
@@ -206,12 +205,11 @@ public abstract class NonMusicClient implements Client {
      */
     @Nullable
     protected String fetchEncryptedHostFlags(@NotNull String videoId) {
-        String embedUrl = "https://www.youtube.com/embed/" + videoId + "?html5=1";
+        String embedUrl = "https://www.youtube.com/embed/" + videoId;
 
         try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
             HttpGet request = new HttpGet(embedUrl);
             request.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-            request.setHeader("Referer", DEFAULT_EMBED_URL);
 
             HttpResponse response = httpClient.execute(request);
             String html = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
@@ -331,7 +329,7 @@ public abstract class NonMusicClient implements Client {
 
     @Nullable
     protected String extractPlaylistName(@NotNull JsonBrowser json) {
-        return json.get("header").get("playlistHeaderRenderer").get("title").get("runs").index(0).get("text").text();
+        return JsonTools.findNonNullText(json, Metadata.playlistName);
     }
 
     @NotNull
@@ -358,9 +356,11 @@ public abstract class NonMusicClient implements Client {
         return continuationJson.get("continuationContents").get("playlistVideoListContinuation");
     }
 
-    protected void extractPlaylistTracks(@NotNull JsonBrowser json,
-                                         @NotNull List<AudioTrack> tracks,
-                                         @NotNull YoutubeAudioSourceManager source) {
+    protected void extractPlaylistTracks(
+        @NotNull JsonBrowser json,
+        @NotNull List<AudioTrack> tracks,
+        @NotNull YoutubeAudioSourceManager source
+    ) {
         if (!json.get("contents").isNull()) {
             json = json.get("contents");
         }
@@ -371,223 +371,84 @@ public abstract class NonMusicClient implements Client {
 
         for (JsonBrowser track : json.values()) {
             JsonBrowser item = track.get("playlistVideoRenderer");
-            JsonBrowser authorJson = item.get("shortBylineText");
 
-            // isPlayable is null -> video has been removed/blocked
-            // author is null -> video is region blocked
-            if (!item.get("isPlayable").isNull() && !authorJson.isNull()) {
-                String videoId = item.get("videoId").text();
-                JsonBrowser titleField = item.get("title");
-                String title = DataFormatTools.defaultOnNull(titleField.get("simpleText").text(), titleField.get("runs").index(0).get("text").text());
-                String author = DataFormatTools.defaultOnNull(authorJson.get("runs").index(0).get("text").text(), "Unknown artist");
-                long duration = Units.secondsToMillis(item.get("lengthSeconds").asLong(Units.DURATION_SEC_UNKNOWN));
-                tracks.add(buildAudioTrack(source, item, title, author, duration, videoId, false));
+            if (!item.isNull()) {
+                JsonBrowser authorJson = item.get("shortBylineText");
+
+                // isPlayable is null -> video has been removed/blocked
+                // author is null -> video is region blocked
+                if (!item.get("isPlayable").isNull() && !authorJson.isNull()) {
+                    String videoId = item.get("videoId").text();
+                    JsonBrowser titleField = item.get("title");
+                    String title = DataFormatTools.defaultOnNull(titleField.get("simpleText").text(), titleField.get("runs").index(0).get("text").text());
+                    String author = DataFormatTools.defaultOnNull(authorJson.get("runs").index(0).get("text").text(), "Unknown artist");
+                    long duration = Units.secondsToMillis(item.get("lengthSeconds").asLong(Units.DURATION_SEC_UNKNOWN));
+                    tracks.add(buildAudioTrack(source, item, title, author, duration, videoId, false));
+                }
+
+                continue;
             }
-        }
-    }
 
-    /**
-     * Determines whether the given video item requires purchase or rental to play,
-     * such as movies and shows from YouTube Movies &amp; TV. These items cannot be
-     * played by this source, so they are excluded from search results.
-     *
-     * @param json The renderer JSON of the video item.
-     * @return {@code true} if the item requires purchase or rental to play.
-     */
-    protected static boolean isPurchaseRequired(@NotNull JsonBrowser json) {
-        // Purchase/rental offer buttons, e.g. on movieRenderer search results.
-        if (!json.get("offerButtons").isNull()) {
-            return true;
-        }
+            JsonBrowser lockup = track.get("lockupViewModel");
 
-        for (JsonBrowser badge : json.get("badges").values()) {
-            String style = DataFormatTools.defaultOnNull(
-                badge.get("metadataBadgeRenderer").get("style").text(),
-                DataFormatTools.defaultOnNull(
-                    badge.get("badgeViewModel").get("style").text(),
-                    badge.get("badgeViewModel").get("badgeStyle").text()
-                )
-            );
+            if (!lockup.isNull()) {
+                String videoId = JsonTools.findNonNullText(lockup, Metadata.lockupViewModelVideoId);
 
-            // BADGE_STYLE_TYPE_YPC marks purchase/rental required content ('미리보기 중', 'Preview'),
-            // BADGE_STYLE_TYPE_DISABLED marks unavailable store listings ('사용 불가', 'Not available').
-            if ("BADGE_STYLE_TYPE_YPC".equals(style) || "BADGE_STYLE_TYPE_DISABLED".equals(style)) {
-                return true;
-            }
-        }
+                if (videoId == null) {
+                    continue;
+                }
 
-        return false;
-    }
+                JsonBrowser metadata = lockup.get("metadata").get("lockupMetadataViewModel");
+                JsonBrowser rows = metadata.get("metadataRows");
+                JsonBrowser overlays = lockup.get("contentImage").get("thumbnailViewModel").get("overlays");
 
-    @Nullable
-    protected AudioTrack extractAudioTrack(@NotNull JsonBrowser json,
-                                           @NotNull YoutubeAudioSourceManager source) {
-        // this entire function needs redoing. Ideally being able to specify the paths of known JSON layouts
-        // rather than doing a load of null checks and substitutions.
+                String title = StringTools.defaultOnNullOrEmpty(metadata.get("title").get("content").text(), "Unknown track");
+                String author = "Unknown artist";
+                long duration = Units.DURATION_MS_UNKNOWN;
 
-        // Ignore if it's not a track, if it's a livestream or if it requires purchase/rental
-        if (json.isNull() || json.get("lengthText").isNull() || !json.get("unplayableText").isNull() || isPurchaseRequired(json)) return null;
-
-        String videoId = json.get("videoId").text();
-        JsonBrowser titleJson = !json.get("headline").isNull() ? json.get("headline") : json.get("title");
-        String title = DataFormatTools.defaultOnNull(titleJson.get("runs").index(0).get("text").text(), titleJson.get("simpleText").text());
-        String author = DataFormatTools.defaultOnNull(
-            json.get("longBylineText").get("runs").index(0).get("text").text(),
-            json.get("shortBylineText").get("runs").index(0).get("text").text()
-        );
-
-        if (author == null) {
-            log.debug("Author field is null, client: {}, json: {}", getIdentifier(), json.format());
-            author = "Unknown artist";
-        }
-
-        JsonBrowser durationJson = json.get("lengthText");
-        String durationText = DataFormatTools.defaultOnNull(durationJson.get("runs").index(0).get("text").text(), durationJson.get("simpleText").text());
-
-        long duration = DataFormatTools.durationTextToMillis(durationText);
-        return buildAudioTrack(source, json, title, author, duration, videoId, false);
-    }
-
-    @Nullable
-    protected AudioTrack extractLockupTrack(@NotNull JsonBrowser json,
-                                            @NotNull YoutubeAudioSourceManager source) {
-        String videoId = json.get("contentId").text();
-
-        if (DataFormatTools.isNullOrEmpty(videoId)) {
-            videoId = json.get("rendererContext")
-                .get("commandContext")
-                .get("onTap")
-                .get("innertubeCommand")
-                .get("watchEndpoint")
-                .get("videoId")
-                .text();
-        }
-
-        if (DataFormatTools.isNullOrEmpty(videoId)) {
-            return null;
-        }
-
-        JsonBrowser metadata = json.get("metadata").get("lockupMetadataViewModel");
-        String title = metadata.get("title").get("content").text();
-
-        if (DataFormatTools.isNullOrEmpty(title)) {
-            return null;
-        }
-
-        String author = metadata.get("metadata")
-            .get("contentMetadataViewModel")
-            .get("metadataRows")
-            .index(0)
-            .get("metadataParts")
-            .index(0)
-            .get("text")
-            .get("content")
-            .text();
-
-        if (DataFormatTools.isNullOrEmpty(author)) {
-            author = "Unknown artist";
-        }
-
-        long duration = Units.DURATION_MS_UNKNOWN;
-        JsonBrowser overlays = json.get("contentImage").get("thumbnailViewModel").get("overlays");
-
-        if (!overlays.isNull()) {
-            for (JsonBrowser overlay : overlays.values()) {
-                JsonBrowser badges = overlay.get("thumbnailBottomOverlayViewModel").get("badges");
-
-                if (!badges.isNull()) {
-                    for (JsonBrowser badge : badges.values()) {
-                        String text = badge.get("thumbnailBadgeViewModel").get("text").text();
-
-                        if (!DataFormatTools.isNullOrEmpty(text)) {
-                            long dur = DataFormatTools.durationTextToMillis(text);
-
-                            if (dur > 0) {
-                                duration = dur;
+                if (!rows.isNull()) {
+                    for (JsonBrowser row : rows.values()) {
+                        JsonBrowser parts = row.get("metadataParts");
+                        if (!parts.isNull() && !parts.values().isEmpty()) {
+                            String partText = parts.index(0).get("text").get("content").text();
+                            if (!DataFormatTools.isNullOrEmpty(partText)) {
+                                author = partText;
                                 break;
                             }
                         }
                     }
                 }
 
-                if (duration != Units.DURATION_MS_UNKNOWN) {
-                    break;
+                if (!overlays.isNull()) {
+                    for (JsonBrowser overlay : overlays.values()) {
+                        JsonBrowser badge = overlay.get("thumbnailOverlayTimeStatusRenderer").get("text");
+                        if (!badge.isNull()) {
+                            String durText = DataFormatTools.defaultOnNull(badge.get("simpleText").text(), badge.get("runs").index(0).get("text").text());
+                            if (!DataFormatTools.isNullOrEmpty(durText)) {
+                                duration = DataFormatTools.durationTextToMillis(durText);
+                                break;
+                            }
+                        }
+                    }
                 }
+
+                tracks.add(buildAudioTrack(source, lockup, title, author, duration, videoId, false));
             }
         }
-
-        return buildAudioTrack(source, json, title, author, duration, videoId, false);
     }
 
     @Nullable
-    protected AudioTrack extractElementTrack(@NotNull JsonBrowser json,
-                                             @NotNull YoutubeAudioSourceManager source) {
-        JsonBrowser vwc = json.get("newElement")
-            .get("type")
-            .get("componentType")
-            .get("model")
-            .get("videoWithContextModel")
-            .get("videoWithContextData");
+    protected AudioTrack extractAudioTrack(@NotNull JsonBrowser json,
+                                           @NotNull YoutubeAudioSourceManager source) {
+        // Ignore if it's not a track or if it's a livestream
+        if (json.isNull() || json.get("lengthText").isNull() || !json.get("unplayableText").isNull()) return null;
 
-        if (vwc.isNull()) {
-            return null;
-        }
-
-        String videoId = vwc.get("onTap")
-            .get("innertubeCommand")
-            .get("watchEndpoint")
-            .get("videoId")
-            .text();
-
-        if (DataFormatTools.isNullOrEmpty(videoId)) {
-            videoId = vwc.get("onTap")
-                .get("innertubeCommand")
-                .get("coWatchWatchEndpointWrapperCommand")
-                .get("watchEndpoint")
-                .get("watchEndpoint")
-                .get("videoId")
-                .text();
-        }
-
-        if (DataFormatTools.isNullOrEmpty(videoId)) {
-            String url = vwc.get("videoData").get("dragAndDropUrl").text();
-
-            if (!DataFormatTools.isNullOrEmpty(url) && url.contains("v=")) {
-                videoId = url.substring(url.indexOf("v=") + 2);
-                int amp = videoId.indexOf('&');
-                if (amp != -1) videoId = videoId.substring(0, amp);
-            }
-        }
-
-        if (DataFormatTools.isNullOrEmpty(videoId)) {
-            return null;
-        }
-
-        JsonBrowser metadata = vwc.get("videoData").get("lockupMetadata").get("lockupMetadataViewModel");
-        String title = metadata.get("title").get("content").text();
-
-        if (DataFormatTools.isNullOrEmpty(title)) {
-            return null;
-        }
-
-        String author = metadata.get("metadata")
-            .get("contentMetadataViewModel")
-            .get("metadataRows")
-            .index(0)
-            .get("metadataParts")
-            .index(0)
-            .get("text")
-            .get("content")
-            .text();
-
-        if (DataFormatTools.isNullOrEmpty(author)) {
-            author = "Unknown artist";
-        }
-
-        String durationText = vwc.get("videoData").get("thumbnail").get("timestampText").text();
-        long duration = DataFormatTools.durationTextToMillis(durationText);
-
-        return buildAudioTrack(source, vwc, title, author, duration, videoId, false);
+        String videoId = json.get("videoId").text();
+        String title = StringTools.defaultOnNullOrEmpty(JsonTools.findNonNullText(json, Metadata.audioTrackTitle), "Unknown title");
+        String author = StringTools.defaultOnNullOrEmpty(JsonTools.findNonNullText(json, Metadata.audioTrackAuthor), "Unknown artist");
+        String durationText = JsonTools.findNonNullText(json, Metadata.audioTrackDuration);
+        long duration = durationText == null ? Units.DURATION_MS_UNKNOWN : DataFormatTools.durationTextToMillis(durationText);
+        return buildAudioTrack(source, json, title, author, duration, videoId, false);
     }
     //</editor-fold>
 
@@ -613,13 +474,8 @@ public abstract class NonMusicClient implements Client {
         JsonBrowser playabilityStatus = json.get("playabilityStatus");
         JsonBrowser videoDetails = json.get("videoDetails");
 
-        String title = videoDetails.get("title").text();
-        String author = videoDetails.get("author").text();
-
-        if (author == null) {
-            log.debug("Author field is null, client: {}, json: {}", getIdentifier(), json.format());
-            author = "Unknown artist";
-        }
+        String title = StringTools.defaultOnNullOrEmpty(JsonTools.findNonNullText(json, Metadata.innertubeVideoTitle), "Unknown title");
+        String author = StringTools.defaultOnNullOrEmpty(JsonTools.findNonNullText(json, Metadata.innertubeVideoAuthor), "Unknown artist");
 
         TemporalInfo temporalInfo = TemporalInfo.fromRawData(playabilityStatus, videoDetails);
         return buildAudioTrack(source, videoDetails, title, author, temporalInfo.durationMillis, videoId, temporalInfo.isActiveStream);

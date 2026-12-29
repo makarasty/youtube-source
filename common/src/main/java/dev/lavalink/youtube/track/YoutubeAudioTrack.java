@@ -13,16 +13,19 @@ import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
 import com.sedmelluq.discord.lavaplayer.track.DelegatedAudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.playback.LocalAudioTrackExecutor;
 import dev.lavalink.youtube.*;
-import dev.lavalink.youtube.UrlTools.UrlInfo;
+import dev.lavalink.youtube.utils.UrlTools;
+import dev.lavalink.youtube.utils.UrlTools.UrlInfo;
 import dev.lavalink.youtube.cipher.ScriptExtractionException;
-import dev.lavalink.youtube.clients.Tv;
 import dev.lavalink.youtube.clients.skeleton.Client;
-import dev.lavalink.youtube.oauth.InjectedToken;
-import dev.lavalink.youtube.oauth.OauthClient;
-import dev.lavalink.youtube.oauth.OauthConstants;
 import dev.lavalink.youtube.sabr.FormatId;
 import dev.lavalink.youtube.sabr.SabrClientInfo;
 import dev.lavalink.youtube.sabr.SabrStream;
+import dev.lavalink.youtube.exceptions.AllClientsFailedException;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
+import dev.lavalink.youtube.exceptions.ClientException;
+import dev.lavalink.youtube.oauth.InjectedToken;
+import dev.lavalink.youtube.oauth.OauthClient;
+import dev.lavalink.youtube.oauth.OauthConstants;
 import dev.lavalink.youtube.track.format.StreamFormat;
 import dev.lavalink.youtube.track.format.TrackFormats;
 import org.apache.http.Header;
@@ -70,29 +73,6 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     this.sourceManager = sourceManager;
   }
 
-  private long probeContentLength(HttpInterface httpInterface, URI url) {
-    HttpGet request = new HttpGet(url);
-    request.setHeader("Range", "bytes=0-0");
-
-    try (CloseableHttpResponse response = httpInterface.execute(request)) {
-      Header contentRange = response.getFirstHeader("Content-Range");
-      int totalIndex = contentRange != null ? contentRange.getValue().lastIndexOf('/') : -1;
-
-      if (totalIndex != -1) {
-        String total = contentRange.getValue().substring(totalIndex + 1).trim();
-
-        if (!total.isEmpty() && !"*".equals(total)) {
-          return Long.parseLong(total);
-        }
-      }
-    } catch (Exception e) {
-      log.debug("Failed to probe content length for {}", url, e);
-    }
-
-    return CONTENT_LENGTH_UNKNOWN;
-  }
-
-
   @Override
   public void process(LocalAudioTrackExecutor localExecutor) throws Exception {
     Client[] clients = sourceManager.getClients();
@@ -118,7 +98,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
           }
 
           if (!jsonUserData.get("vr-oauth-token").isNull()) {
-            tokens.add(new InjectedToken(OauthClient.TV, jsonUserData.get("vr-oauth-token").text()));
+            tokens.add(new InjectedToken(OauthClient.VR, jsonUserData.get("vr-oauth-token").text()));
           }
 
           if (!tokens.isEmpty()) {
@@ -144,7 +124,6 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
         } catch (CannotBeLoaded e) {
           throw e;
         } catch (Exception e) {
-          log.debug("Client \"{}\" failed during playback storing and proceeding", client.getIdentifier(), e);
           if (e instanceof ScriptExtractionException) {
             // If we're still early in playback, we can try another client
             if (localExecutor.getPosition() >= BAD_STREAM_POSITION_THRESHOLD_MS) {
@@ -164,25 +143,6 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
       }
 
       if (!exceptions.isEmpty()) {
-        for (Client client : clients) {
-          if (!(client instanceof Tv) || !client.getOptions().getPlayback()) {
-            continue;
-          }
-
-          Tv legacyClient = ((Tv) client).createLegacyPlaybackClient(!sourceManager.getOauth2Handler().getTokens(OauthClient.TV).isEmpty());
-          log.debug("All configured clients failed attempting TVHTML5 with itag18");
-          httpInterface.getContext().setAttribute(OauthConstants.OAUTH_CLIENT_TYPE_CONTEXT_ATTRIBUTE, legacyClient.getOauthClient());
-
-          try {
-            processWithClient(localExecutor, httpInterface, legacyClient, 0);
-            return;
-          } catch (Exception e) {
-            log.debug("TVHTML5 itag 18 fallback failed", e);
-          }
-
-          break;
-        }
-
         throw new AllClientsFailedException(exceptions);
       }
     } catch (CannotBeLoaded e) {
@@ -200,13 +160,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
       throw new FriendlyException("This video cannot be played", Severity.SUSPICIOUS, null);
     }
 
-    StreamFormat format = client instanceof Tv && ((Tv) client).isLegacyPlayback()
-        ? formats.getFormatByItag(18)
-        : formats.getBestFormat();
-
-    if (format == null) {
-      throw new FriendlyException("This video has no direct itag 18 format", Severity.COMMON, null);
-    }
+    StreamFormat format = formats.getBestFormat();
 
     if (format.isSabr()) {
       processSabr(localExecutor, httpInterface, client, formats, format);
@@ -258,7 +212,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
 
     URI resolvedUrl = resolveSabrUrl(httpInterface, client, formats, format, serverAbrStreamingUrl);
     byte[] ustreamerBytes = decodeBase64(ustreamerConfig);
-    byte[] poTokenBytes = formats.getPoToken() != null ? decodeBase64(formats.getPoToken()) : null;
+    byte[] poTokenBytes = client.getPoToken() != null ? decodeBase64(client.getPoToken()) : null;
     FormatId formatId = new FormatId(format.getItag(), format.getLastModified(), format.getXtags());
 
     log.debug("Starting SABR track from client {} (itag {}): {}", client.getIdentifier(), format.getItag(), resolvedUrl);
@@ -292,7 +246,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
 
     // Reuse the cipher manager's throttling ('n') transform by wrapping the ABR URL in a synthetic format.
     StreamFormat synthetic = new StreamFormat(format.getType(), format.getItag(), 0, 0, 0,
-        serverAbrStreamingUrl, nParameter, null, "signature", true, false, false);
+        serverAbrStreamingUrl, nParameter, null, "signature", true, false);
     return sourceManager.getCipherManager().resolveFormatUrl(httpInterface, formats.getPlayerScriptUrl(), synthetic);
   }
 
@@ -357,6 +311,28 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     processDelegate(new YoutubeMpegStreamAudioTrack(trackInfo, httpInterface, augmentedFormat.signedUrl), localExecutor);
   }
 
+  private long probeContentLength(HttpInterface httpInterface, URI url) {
+    HttpGet request = new HttpGet(url);
+    request.setHeader("Range", "bytes=0-0");
+
+    try (CloseableHttpResponse response = httpInterface.execute(request)) {
+      Header contentRange = response.getFirstHeader("Content-Range");
+      int totalIndex = contentRange != null ? contentRange.getValue().lastIndexOf('/') : -1;
+
+      if (totalIndex != -1) {
+        String total = contentRange.getValue().substring(totalIndex + 1).trim();
+
+        if (!total.isEmpty() && !"*".equals(total)) {
+          return Long.parseLong(total);
+        }
+      }
+    } catch (Exception e) {
+      log.debug("Failed to probe content length for {}", url, e);
+    }
+
+    return CONTENT_LENGTH_UNKNOWN;
+  }
+
   @NotNull
   private FormatWithUrl augmentFormatWithUrl(@NotNull HttpInterface httpInterface,
                                              @NotNull Client client,
@@ -370,7 +346,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     if (client.requirePlayerScript()) {
       resolvedUrl = sourceManager.getCipherManager()
               .resolveFormatUrl(httpInterface, formats.getPlayerScriptUrl(), format);
-      resolvedUrl = client.transformPlaybackUri(format.getUrl(), resolvedUrl, formats.getPoToken());
+      resolvedUrl = client.transformPlaybackUri(format.getUrl(), resolvedUrl);
     }
 
     return new FormatWithUrl(format, resolvedUrl);

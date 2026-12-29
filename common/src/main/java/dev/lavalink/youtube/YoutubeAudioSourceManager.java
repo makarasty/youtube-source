@@ -13,7 +13,8 @@ import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
-import dev.lavalink.youtube.UrlTools.UrlInfo;
+import dev.lavalink.youtube.utils.UrlTools;
+import dev.lavalink.youtube.utils.UrlTools.UrlInfo;
 import dev.lavalink.youtube.cipher.CipherManager;
 import dev.lavalink.youtube.cipher.LocalSignatureCipherManager;
 import dev.lavalink.youtube.cipher.RemoteCipherManager;
@@ -22,6 +23,9 @@ import dev.lavalink.youtube.clients.Music;
 import dev.lavalink.youtube.clients.Web;
 import dev.lavalink.youtube.clients.WebEmbedded;
 import dev.lavalink.youtube.clients.skeleton.Client;
+import dev.lavalink.youtube.exceptions.AllClientsFailedException;
+import dev.lavalink.youtube.exceptions.CannotBeLoaded;
+import dev.lavalink.youtube.exceptions.ClientException;
 import dev.lavalink.youtube.http.YoutubeAccessTokenTracker;
 import dev.lavalink.youtube.http.YoutubeHttpContextFilter;
 import dev.lavalink.youtube.oauth.OauthClient;
@@ -62,6 +66,7 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
         new Music(), new AndroidVr(), new Web(), new WebEmbedded()
     };
 
+    private static boolean loggedAccountNoOauthClientWarning = false;
     private static boolean loggedOauthClientNoAccountWarning = false;
 
     private static final String PROTOCOL_REGEX = "(?:http://|https://|)";
@@ -80,13 +85,10 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
     protected final boolean allowSearch;
     protected final boolean allowDirectVideoIds;
     protected final boolean allowDirectPlaylistIds;
-    protected final boolean allowAutoDubbedAudio;
     protected final Client[] clients;
 
-    protected YoutubeOauth2Handler oauth2Handler;
     protected YoutubeHttpContextFilter contextFilter;
     protected CipherManager cipherManager;
-    protected RemotePoToken remotePoToken;
 
     public YoutubeAudioSourceManager() {
         this(true);
@@ -153,13 +155,12 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
         this.allowSearch = options.isAllowSearch();
         this.allowDirectVideoIds = options.isAllowDirectVideoIds();
         this.allowDirectPlaylistIds = options.isAllowDirectPlaylistIds();
-        this.allowAutoDubbedAudio = options.isAllowAutoDubbedAudio();
         this.clients = clients;
-        this.oauth2Handler = new YoutubeOauth2Handler(httpInterfaceManager);
 
-        contextFilter = new YoutubeHttpContextFilter();
-        contextFilter.setTokenTracker(new YoutubeAccessTokenTracker(httpInterfaceManager));
-        contextFilter.setOauth2Handler(oauth2Handler);
+        this.contextFilter = new YoutubeHttpContextFilter(
+            new YoutubeAccessTokenTracker(httpInterfaceManager),
+            new YoutubeOauth2Handler(httpInterfaceManager)
+        );
         httpInterfaceManager.setHttpContextFilter(contextFilter);
 
         if (!DataFormatTools.isNullOrEmpty(options.getRemoteCipherUrl())) {
@@ -168,28 +169,11 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
         } else {
             this.cipherManager = new LocalSignatureCipherManager();
         }
-        if (!DataFormatTools.isNullOrEmpty(options.getRemotePoTokenUrl())) {
-            this.remotePoToken = new RemotePoToken(options.getRemotePoTokenUrl(), options.getRemotePoTokenPassword());
-        }
     }
 
     @Override
     public String getSourceName() {
         return "youtube";
-    }
-
-    public boolean isAllowAutoDubbedAudio() {
-        return allowAutoDubbedAudio;
-    }
-
-    @Nullable
-    public RemotePoToken.Result generatePoToken(@NotNull HttpInterface httpInterface, @Nullable String contentBinding) throws IOException {
-        return remotePoToken == null ? null : remotePoToken.generate(httpInterface, contentBinding);
-    }
-
-    @Nullable
-    public String getVisitorData() {
-        return contextFilter.getVisitorData();
     }
 
     public void setPlaylistPageCount(int count) {
@@ -207,16 +191,31 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
      * @param refreshToken The token to use for generating access tokens.
      */
     public void useOauth2(@NotNull OauthClient clientType, @NotNull String refreshToken) {
-        oauth2Handler.addRefreshToken(clientType, refreshToken);
+        getOauth2Handler().addRefreshToken(clientType, refreshToken);
         warnIfUnusedOauthClient(clientType);
     }
 
     private void warnIfUnusedOauthClient(OauthClient clientType) {
+        if (loggedAccountNoOauthClientWarning) {
+            return;
+        }
+
         if (Arrays.stream(clients).noneMatch(client -> client.getOauthClient() == clientType)) {
+            loggedAccountNoOauthClientWarning = true;
+
             log.warn("OAuth has been enabled for {} without registering a client that can use it. " +
                 "Please consult https://github.com/lavalink-devs/youtube-source?tab=readme-ov-file#available-clients for a list of " +
                 "OAuth-compatible clients.", clientType);
         }
+    }
+
+    /**
+     * Forces an update of the visitor ID used by this source.
+     * The visitor ID is automatically updated every 10 minutes.
+     * It is advised NOT to call this function unless you need to, or you know what you're doing.
+     */
+    public void updateVisitorId() throws IOException {
+        contextFilter.getTokenTracker().updateVisitorId();
     }
 
     @Override
@@ -256,7 +255,7 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
                 }
 
                 boolean shouldLogOauthWarning = !loggedOauthClientNoAccountWarning && client.getOauthClient() != null &&
-                    !oauth2Handler.getTokens(client.getOauthClient()).isEmpty() && client.getOptions().getPlayback();
+                    getOauth2Handler().getTokens(client.getOauthClient()).isEmpty() && client.getOptions().getPlayback();
 
                 if (shouldLogOauthWarning) {
                     loggedOauthClientNoAccountWarning = true;
@@ -275,7 +274,7 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
                     exceptions.add(new ClientException(t.getMessage(), client, t));
                 }
 
-                if (item != null) {
+                if (item != null && item != AudioReference.NO_TRACK) {
                     break;
                 }
             }
@@ -462,7 +461,7 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
 
     @NotNull
     public YoutubeOauth2Handler getOauth2Handler() {
-        return oauth2Handler;
+        return contextFilter.getOauth2Handler();
     }
 
     @NotNull

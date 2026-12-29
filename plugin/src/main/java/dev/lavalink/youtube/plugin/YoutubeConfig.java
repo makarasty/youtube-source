@@ -14,9 +14,8 @@ public class YoutubeConfig {
     private boolean allowSearch = true;
     private boolean allowDirectVideoIds = true;
     private boolean allowDirectPlaylistIds = true;
-    private boolean allowAutoDubbedAudio = true;
     private YoutubeRemoteCipherConfig remoteCipher;
-    private YoutubeRemotePoTokenConfig remotePot;
+    private Pot pot = null;
     private String[] clients;
     private Map<String, ClientOptions> clientOptions = new HashMap<>();
     private YoutubeOauthConfig oauth = null;
@@ -37,8 +36,8 @@ public class YoutubeConfig {
         return allowDirectPlaylistIds;
     }
 
-    public boolean getAllowAutoDubbedAudio() {
-        return allowAutoDubbedAudio;
+    public Pot getPot() {
+        return pot;
     }
 
     public String[] getClients() {
@@ -69,8 +68,8 @@ public class YoutubeConfig {
         this.allowDirectPlaylistIds = allowDirectPlaylistIds;
     }
 
-    public void setAllowAutoDubbedAudio(boolean allowAutoDubbedAudio) {
-        this.allowAutoDubbedAudio = allowAutoDubbedAudio;
+    public void setPot(Pot pot) {
+        this.pot = pot;
     }
 
     public void setClients(String[] clients) {
@@ -91,14 +90,6 @@ public class YoutubeConfig {
 
     public void setRemoteCipher(YoutubeRemoteCipherConfig remoteCipher) {
         this.remoteCipher = remoteCipher;
-    }
-
-    public YoutubeRemotePoTokenConfig getRemotePot() {
-        return remotePot;
-    }
-
-    public void setRemotePot(YoutubeRemotePoTokenConfig remotePot) {
-        this.remotePot = remotePot;
     }
 
 }

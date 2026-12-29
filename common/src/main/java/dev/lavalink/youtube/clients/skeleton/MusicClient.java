@@ -9,9 +9,10 @@ import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioReference;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.BasicAudioPlaylist;
-import dev.lavalink.youtube.OptionDisabledException;
+import dev.lavalink.youtube.exceptions.OptionDisabledException;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
 import dev.lavalink.youtube.clients.ClientConfig;
+import dev.lavalink.youtube.track.format.TrackFormats;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.StringEntity;
@@ -27,7 +28,7 @@ import java.util.List;
 /**
  * The base class for a client that can be used with music.youtube.com.
  */
-public abstract class MusicClient extends StreamingNonMusicClient {
+public abstract class MusicClient implements Client {
     private static final Logger log = LoggerFactory.getLogger(MusicClient.class);
 
     @NotNull
@@ -135,7 +136,7 @@ public abstract class MusicClient extends StreamingNonMusicClient {
 
     @Override
     public boolean supportsFormatLoading() {
-        return getOptions().getPlayback();
+        return false;
     }
 
     @Override
@@ -156,6 +157,13 @@ public abstract class MusicClient extends StreamingNonMusicClient {
         }
 
         return new BasicAudioPlaylist("Search music results for: " + searchQuery, tracks, null, true);
+    }
+
+    @Override
+    public TrackFormats loadFormats(@NotNull YoutubeAudioSourceManager source,
+                                    @NotNull HttpInterface httpInterface,
+                                    @NotNull String videoId) {
+        throw new UnsupportedOperationException();
     }
 
     @Override

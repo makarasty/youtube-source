@@ -8,10 +8,12 @@ import com.sedmelluq.lava.extensions.youtuberotator.tools.ip.Ipv4Block;
 import com.sedmelluq.lava.extensions.youtuberotator.tools.ip.Ipv6Block;
 import dev.arbjerg.lavalink.api.AudioPlayerManagerConfiguration;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
+import dev.lavalink.youtube.YoutubeSource;
 import dev.lavalink.youtube.YoutubeSourceOptions;
 import dev.lavalink.youtube.clients.ClientOptions;
 import dev.lavalink.youtube.clients.skeleton.Client;
 import dev.lavalink.youtube.oauth.OauthClient;
+import dev.lavalink.youtube.oauth.YoutubeOauth2Handler;
 import lavalink.server.config.RateLimitConfig;
 import lavalink.server.config.ServerConfig;
 import org.slf4j.Logger;
@@ -141,22 +143,6 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         }
     }
 
-    private void configureOauth(YoutubeAudioSourceManager source, OauthClient client, YoutubeOauthClientsConfig config) {
-        if (config == null) {
-            return;
-        }
-
-        String refreshToken = config.getRefreshToken();
-
-        // useOauth2 throws on an empty token, which would stop Lavalink from starting.
-        if (refreshToken != null && !refreshToken.isEmpty()) {
-            log.debug("Configuring '{}' OAuth integration with token: \"{}\"", client, refreshToken);
-            source.useOauth2(client, refreshToken);
-        } else if (!config.getSkipInitialization()) {
-            source.getOauth2Handler().initialize(client);
-        }
-    }
-
     @Override
     public AudioPlayerManager configure(AudioPlayerManager audioPlayerManager) {
         if (youtubeConfig != null && !youtubeConfig.getEnabled()) {
@@ -166,8 +152,7 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         final YoutubeSourceOptions sourceOptions = new YoutubeSourceOptions()
             .setAllowSearch(youtubeConfig == null || youtubeConfig.getAllowSearch())
             .setAllowDirectVideoIds(youtubeConfig == null || youtubeConfig.getAllowDirectVideoIds())
-            .setAllowDirectPlaylistIds(youtubeConfig == null || youtubeConfig.getAllowDirectPlaylistIds())
-            .setAllowAutoDubbedAudio(youtubeConfig == null || youtubeConfig.getAllowAutoDubbedAudio());
+            .setAllowDirectPlaylistIds(youtubeConfig == null || youtubeConfig.getAllowDirectPlaylistIds());
 
         Client[] clients;
 
@@ -182,17 +167,24 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
                 clients = clientProvider.getClients(youtubeConfig.getClients(), this::getOptionsForClient);
             }
 
+            Pot pot = youtubeConfig.getPot();
             YoutubeRemoteCipherConfig cipherConfig = youtubeConfig.getRemoteCipher();
-            YoutubeRemotePoTokenConfig poTokenConfig = youtubeConfig.getRemotePot();
 
-            if (cipherConfig != null && cipherConfig.getUrl() != null) {
-                log.info("Using remote cipher server with url \"{}\"", cipherConfig.getUrl());
-                sourceOptions.setRemoteCipher(cipherConfig.getUrl(), cipherConfig.getPassword(), cipherConfig.getUserAgent());
+            if (pot != null) {
+                String token = pot.getToken();
+                String visitorData = pot.getVisitorData();
+
+                if (token != null && visitorData != null) {
+                    log.debug("Applying poToken and visitorData to WEB & WEBEMBEDDED client (token: {}, vd: {})", token, visitorData);
+                    YoutubeSource.setPoTokenAndVisitorData(token, visitorData);
+                } else if (token != null || visitorData != null) {
+                    log.warn("Both \"youtube.pot.token\" and \"youtube.pot.visitorData\" must be specified and valid for pot to apply.");
+                }
             }
 
-            if (poTokenConfig != null && poTokenConfig.getUrl() != null) {
-                log.info("Using remote poToken service with url \"{}\"", poTokenConfig.getUrl());
-                sourceOptions.setRemotePoToken(poTokenConfig.getUrl(), poTokenConfig.getPass());
+            if (cipherConfig != null && cipherConfig.getUrl() != null) {
+                log.info("Using remote cipher server with URL \"{}\"", cipherConfig.getUrl());
+                sourceOptions.setRemoteCipher(cipherConfig.getUrl(), cipherConfig.getPassword(), cipherConfig.getUserAgent());
             }
         }
 
@@ -226,17 +218,32 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         if (youtubeConfig != null && youtubeConfig.getOauth() != null) {
             YoutubeOauthConfig oauthConfig = youtubeConfig.getOauth();
 
-            if (oauthConfig.getEnabled()) {
-                YoutubeOauthClientsConfig tvConfig = oauthConfig.getTv();
-                YoutubeOauthClientsConfig vrConfig = oauthConfig.getVr();
+            if (oauthConfig != null) {
+                YoutubeOauth2Handler oauth2Handler = source.getOauth2Handler();
+                OauthClient initialize = oauthConfig.getInitialize();
+                int maxConsecutiveRefreshFailCount = oauthConfig.getMaxConsecutiveRefreshFailCount();
+                List<String> tvConfig = oauthConfig.getTv();
+                List<String> vrConfig = oauthConfig.getVr();
 
-                if (tvConfig == null && vrConfig == null) {
-                    // a bare "enabled: true" starts the TV sign-in, as it did before 2.0
-                    tvConfig = new YoutubeOauthClientsConfig();
+                if (initialize != null) {
+                    log.info("Initializing OAuth flow using client \"{}\". Once the flow is complete and you have a refresh token, move it to your config, unset 'initialize' and reboot for your tokens to be used.", initialize.name());
+                    oauth2Handler.initialize(initialize);
+                } else {
+                    if (maxConsecutiveRefreshFailCount >= -1) {
+                        log.info("Setting OAuth max consecutive refresh fail count to \"{}\"", maxConsecutiveRefreshFailCount);
+                        oauth2Handler.setMaximumConsecutiveRefreshFails(maxConsecutiveRefreshFailCount);
+                    }
+
+                    oauth2Handler.setRandomTokens(oauthConfig.getRandomRotation());
+
+                    if (tvConfig != null) {
+                        loadOauthTokens(source, OauthClient.TV, tvConfig);
+                    }
+
+                    if (vrConfig != null) {
+                        loadOauthTokens(source, OauthClient.VR, vrConfig);
+                    }
                 }
-
-                configureOauth(source, OauthClient.TV, tvConfig);
-                configureOauth(source, OauthClient.VR, vrConfig);
             }
         }
 
@@ -245,4 +252,11 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         return audioPlayerManager;
     }
 
+    private void loadOauthTokens(YoutubeAudioSourceManager source, OauthClient client, List<String> tokens) {
+        log.info("Attempting to load {} OAuth tokens for client \"{}\"", tokens.size(), client.name());
+
+        for (String token : tokens) {
+            source.useOauth2(client, token);
+        }
+    }
 }

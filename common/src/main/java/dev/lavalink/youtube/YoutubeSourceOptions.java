@@ -9,9 +9,6 @@ public class YoutubeSourceOptions {
     private String remoteCipherUrl;
     private String remoteCipherPassword;
     private String remoteCipherUserAgent;
-    private boolean allowAutoDubbedAudio = true;
-    private String remotePoTokenUrl;
-    private String remotePoTokenPassword;
 
     public boolean isAllowSearch() {
         return allowSearch;
@@ -40,15 +37,6 @@ public class YoutubeSourceOptions {
         return this;
     }
 
-    public boolean isAllowAutoDubbedAudio() {
-        return allowAutoDubbedAudio;
-    }
-
-    public YoutubeSourceOptions setAllowAutoDubbedAudio(boolean allowAutoDubbedAudio) {
-        this.allowAutoDubbedAudio = allowAutoDubbedAudio;
-        return this;
-    }
-
     public String getRemoteCipherUrl() {
         return remoteCipherUrl;
     }
@@ -67,22 +55,6 @@ public class YoutubeSourceOptions {
     @Nullable
     public String getRemoteCipherUserAgent() {
         return remoteCipherUserAgent;
-    }
-
-    public YoutubeSourceOptions setRemotePoToken(@Nullable String url, @Nullable String password) {
-        this.remotePoTokenUrl = url;
-        this.remotePoTokenPassword = password;
-        return this;
-    }
-
-    @Nullable
-    public String getRemotePoTokenUrl() {
-        return remotePoTokenUrl;
-    }
-
-    @Nullable
-    public String getRemotePoTokenPassword() {
-        return remotePoTokenPassword;
     }
 
 
