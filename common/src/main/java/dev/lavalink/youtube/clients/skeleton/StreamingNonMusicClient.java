@@ -6,7 +6,6 @@ import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import dev.lavalink.youtube.exceptions.CannotBeLoaded;
 import dev.lavalink.youtube.YoutubeAudioSourceManager;
-import dev.lavalink.youtube.cipher.CipherManager.CachedPlayerScript;
 import dev.lavalink.youtube.clients.ClientConfig;
 import dev.lavalink.youtube.sabr.SabrClientInfo;
 import dev.lavalink.youtube.track.format.StreamFormat;
@@ -47,7 +46,10 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
         JsonBrowser json = loadTrackInfoFromInnertube(source, httpInterface, videoId, null, true);
         JsonBrowser playabilityStatus = json.get("playabilityStatus");
         JsonBrowser videoDetails = json.get("videoDetails");
-        CachedPlayerScript playerScript = source.getCipherManager().getCachedPlayerScript(httpInterface);
+        // Clients without a script must not ask for one, or they stop playing whenever the cipher server is down.
+        String playerScriptUrl = requirePlayerScript()
+            ? source.getCipherManager().getCachedPlayerScript(httpInterface).url
+            : null;
 
         boolean isLive = videoDetails.get("isLive").asBoolean(false);
 
@@ -91,7 +93,7 @@ public abstract class StreamingNonMusicClient extends NonMusicClient {
             log.warn("Loading formats either failed to load or were skipped due to missing fields, json: {}", streamingData.format());
         }
 
-        return new TrackFormats(formats, playerScript.url, serverAbrStreamingUrl, ustreamerConfig);
+        return new TrackFormats(formats, playerScriptUrl, serverAbrStreamingUrl, ustreamerConfig);
     }
 
     protected boolean extractFormat(JsonBrowser formatJson,

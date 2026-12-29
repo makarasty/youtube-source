@@ -18,6 +18,7 @@ Which clients are used is entirely configurable.
 > - `music.youtube.com/browse/MPREb_...` album links load
 >   ([#11](https://github.com/lavalink-devs/youtube-source/issues/11));
 > - `/youtube/stream` works with clients that only offer SABR for the best format;
+> - `IOS` and `ANDROID` play while the remote cipher server is down;
 > - lookups right after a start no longer fail at random;
 > - no paid movies in search results;
 > - `oauth.enabled` and `oauth.refreshToken` from 1.x still work.

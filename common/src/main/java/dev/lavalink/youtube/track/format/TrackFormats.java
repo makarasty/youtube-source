@@ -16,12 +16,12 @@ public class TrackFormats {
     private final String videoPlaybackUstreamerConfig;
 
     public TrackFormats(@NotNull List<StreamFormat> formats,
-                        @NotNull String playerScriptUrl) {
+                        @Nullable String playerScriptUrl) {
         this(formats, playerScriptUrl, null, null);
     }
 
     public TrackFormats(@NotNull List<StreamFormat> formats,
-                        @NotNull String playerScriptUrl,
+                        @Nullable String playerScriptUrl,
                         @Nullable String serverAbrStreamingUrl,
                         @Nullable String videoPlaybackUstreamerConfig) {
         this.formats = formats;
@@ -35,7 +35,10 @@ public class TrackFormats {
         return this.formats;
     }
 
-    @NotNull
+    /**
+     * @return The URL of the player script, or {@code null} if the client does not require one.
+     */
+    @Nullable
     public String getPlayerScriptUrl() {
         return playerScriptUrl;
     }
