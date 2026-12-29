@@ -59,7 +59,15 @@ public class ClientConfig {
     }
 
     public ClientConfig copy() {
-        return new ClientConfig(new HashMap<>(this.root), this.userAgent, this.visitorData, this.name);
+        return new ClientConfig(deepCopy(this.root), this.userAgent, this.visitorData, this.name);
+    }
+
+    // The nested maps have to be copied too: every request of a client starts from the same BASE_CONFIG,
+    // and two at once used to edit one map (ConcurrentModificationException, "Client [IOS] failed: null").
+    private static Map<String, Object> deepCopy(Map<String, Object> map) {
+        Map<String, Object> copy = new HashMap<>(map);
+        copy.replaceAll((key, value) -> value instanceof Map ? deepCopy((Map<String, Object>) value) : value);
+        return copy;
     }
 
     public ClientConfig withClientName(@NotNull String name) {
