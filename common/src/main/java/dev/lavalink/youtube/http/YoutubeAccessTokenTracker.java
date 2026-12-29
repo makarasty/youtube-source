@@ -22,6 +22,7 @@ public class YoutubeAccessTokenTracker {
 
   private static final String TOKEN_FETCH_CONTEXT_ATTRIBUTE = "yt-raw";
   private static final long VISITOR_ID_REFRESH_INTERVAL = TimeUnit.MINUTES.toMillis(10);
+  private static final long MIN_VISITOR_ID_AGE = TimeUnit.MINUTES.toMillis(1);
 
   private final Object tokenLock = new Object();
   private final HttpInterfaceManager httpInterfaceManager;
@@ -36,6 +37,18 @@ public class YoutubeAccessTokenTracker {
     synchronized (tokenLock) {
       visitorId = fetchVisitorId();
       lastVisitorIdUpdate = System.currentTimeMillis();
+    }
+  }
+
+  /**
+   * Makes the next request fetch a new visitor id. YouTube sometimes answers 403 to every stream requested with
+   * a certain id. Ids younger than a minute are kept, because some clients get a 403 with any id.
+   */
+  public void expireVisitorId() {
+    synchronized (tokenLock) {
+      if (System.currentTimeMillis() - lastVisitorIdUpdate >= MIN_VISITOR_ID_AGE) {
+        lastVisitorIdUpdate = 0;
+      }
     }
   }
 

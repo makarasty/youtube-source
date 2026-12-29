@@ -186,7 +186,17 @@ public class YoutubeMpegStreamAudioTrack extends MpegAudioTrack {
         log.debug("Segment URL: {}", segmentUrl.toString());
 
         try (YoutubePersistentHttpStream stream = new YoutubePersistentHttpStream(httpInterface, segmentUrl, CONTENT_LENGTH_UNKNOWN)) {
-            if (stream.checkStatusCode() == HttpStatus.SC_NO_CONTENT || stream.getContentLength() == 0) {
+            int statusCode = stream.checkStatusCode();
+
+            // Without a poToken YouTube stops accepting a livestream URL after about 30 seconds. The response has
+            // no body, so it would pass for the end of the broadcast.
+            if (statusCode == HttpStatus.SC_FORBIDDEN) {
+                throw state.relativeSequence > 0
+                    ? new UrlExpiredException()
+                    : new FriendlyException("Not success status code: 403", SUSPICIOUS, null);
+            }
+
+            if (statusCode == HttpStatus.SC_NO_CONTENT || stream.getContentLength() == 0) {
                 return false;
             }
 
@@ -277,6 +287,15 @@ public class YoutubeMpegStreamAudioTrack extends MpegAudioTrack {
 
         public TrackState(URI initialUrl) {
             this.initialUrl = initialUrl;
+        }
+    }
+
+    /**
+     * YouTube stopped accepting the URL after some segments had already been played.
+     */
+    static class UrlExpiredException extends FriendlyException {
+        private UrlExpiredException() {
+            super("The livestream URL has expired.", SUSPICIOUS, null);
         }
     }
 

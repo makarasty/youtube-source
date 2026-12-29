@@ -7,6 +7,7 @@ import com.sedmelluq.discord.lavaplayer.tools.ExceptionTools;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException;
 import com.sedmelluq.discord.lavaplayer.tools.FriendlyException.Severity;
 import com.sedmelluq.discord.lavaplayer.tools.JsonBrowser;
+import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrackInfo;
@@ -44,6 +45,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import static com.sedmelluq.discord.lavaplayer.container.Formats.MIME_AUDIO_WEBM;
 import static com.sedmelluq.discord.lavaplayer.tools.DataFormatTools.decodeUrlEncodedItems;
@@ -56,8 +58,12 @@ import static dev.lavalink.youtube.oauth.OauthConstants.OAUTH_INJECT_CONTEXT_ATT
 public class YoutubeAudioTrack extends DelegatedAudioTrack {
   private static final Logger log = LoggerFactory.getLogger(YoutubeAudioTrack.class);
 
+  // A livestream that broke sooner than this is not requested again, so a dead one cannot loop.
+  private static final long MIN_LIVE_PLAYBACK_NS = TimeUnit.SECONDS.toNanos(10);
+
   private final YoutubeAudioSourceManager sourceManager;
   private volatile long seekTarget;
+  private boolean liveInterrupted;
 
   /**
    * @param trackInfo Track info
@@ -106,26 +112,47 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
       }
 
       List<ClientException> exceptions = new ArrayList<>();
+      boolean tryAgain;
 
-      for (Client client : clients) {
-        if (!client.supportsFormatLoading()) {
-          continue;
+      do {
+        tryAgain = false;
+        exceptions.clear();
+
+        for (Client client : clients) {
+          if (!client.supportsFormatLoading()) {
+            continue;
+          }
+
+          httpInterface.getContext().setAttribute(OauthConstants.OAUTH_CLIENT_TYPE_CONTEXT_ATTRIBUTE, client.getOauthClient());
+          // A livestream leaves its short segment timeouts behind.
+          httpInterface.getContext().setRequestConfig(null);
+          long startedAt = System.nanoTime();
+
+          try {
+            processWithClient(localExecutor, httpInterface, client, 0);
+            return;
+          } catch (CannotBeLoaded e) {
+            throw e;
+          } catch (Exception e) {
+            rethrowInterrupt(e);
+            log.debug("Client {} failed at {} ms", client.getIdentifier(), localExecutor.getPosition(), e);
+
+            if (!trackInfo.isStream && "Not success status code: 403".equals(e.getMessage())) {
+              sourceManager.getContextFilter().getTokenTracker().expireVisitorId();
+            }
+
+            if (trackInfo.isStream && e instanceof YoutubeMpegStreamAudioTrack.UrlExpiredException
+                && System.nanoTime() - startedAt >= MIN_LIVE_PLAYBACK_NS) {
+              // The URL of a livestream runs out long before the broadcast does, a client that played it can do so again.
+              tryAgain = true;
+              liveInterrupted = true;
+            }
+
+            keepPosition(localExecutor);
+            exceptions.add(new ClientException(e.getMessage(), client, e));
+          }
         }
-
-        httpInterface.getContext().setAttribute(OauthConstants.OAUTH_CLIENT_TYPE_CONTEXT_ATTRIBUTE, client.getOauthClient());
-
-        try {
-          processWithClient(localExecutor, httpInterface, client, 0);
-          return;
-        } catch (CannotBeLoaded e) {
-          throw e;
-        } catch (Exception e) {
-          rethrowInterrupt(e);
-          log.debug("Client {} failed at {} ms", client.getIdentifier(), localExecutor.getPosition(), e);
-          keepPosition(localExecutor);
-          exceptions.add(new ClientException(e.getMessage(), client, e));
-        }
-      }
+      } while (tryAgain);
 
       if (!exceptions.isEmpty()) {
         throw new AllClientsFailedException(exceptions);
@@ -143,9 +170,13 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
 
   /**
    * A new stream starts at 0, so without this a track that fails midway would start over for the listener.
-   * Does nothing for livestreams, which are not seekable.
+   * A livestream always goes on from its newest segment.
    */
   private void keepPosition(LocalAudioTrackExecutor localExecutor) {
+    if (trackInfo.isStream) {
+      return;
+    }
+
     // Until the first frame after a seek arrives, the executor still reports the position before that seek.
     long position = localExecutor.getAudioBuffer().hasClearOnInsert() ? seekTarget : localExecutor.getPosition();
 
@@ -175,6 +206,20 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     }
 
     StreamFormat format = formats.getBestFormat();
+
+    if (liveInterrupted && format.getContentLength() != CONTENT_LENGTH_UNKNOWN) {
+      log.debug("The broadcast of {} is over, not playing its recording", getIdentifier());
+      return;
+    }
+
+    if (trackInfo.isStream && format.isSabr()) {
+      // SabrStream does not wait for segments that do not exist yet, it would end after 10 to 30 seconds.
+      format = formats.getBestDirectFormat();
+
+      if (format == null) {
+        throw new FriendlyException("This client cannot play livestreams", Severity.COMMON, null);
+      }
+    }
 
     if (format.isSabr()) {
       try {
@@ -344,11 +389,13 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
       throw new FriendlyException("YouTube WebM streams are currently not supported.", Severity.COMMON, null);
     }
 
-    // TODO: Catch 403 and retry? Can't use position though because it's a livestream.
     processDelegate(new YoutubeMpegStreamAudioTrack(trackInfo, httpInterface, augmentedFormat.signedUrl), localExecutor);
   }
 
-  private long probeContentLength(HttpInterface httpInterface, URI url) {
+  /**
+   * @return The total size of the file, or {@link Units#CONTENT_LENGTH_UNKNOWN} if YouTube does not tell it.
+   */
+  public static long probeContentLength(HttpInterface httpInterface, URI url) {
     HttpGet request = new HttpGet(url);
     request.setHeader("Range", "bytes=0-0");
 
