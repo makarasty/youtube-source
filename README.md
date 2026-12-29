@@ -12,8 +12,42 @@ Which clients are used is entirely configurable.
 > - `remotePot`: tokens from a [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider),
 >   which let WEB, MWEB and WEBEMBEDDED play past the first minute (see [Using a poToken](#using-a-potoken));
 > - a working `WEBEMBEDDED` client;
+> - lookups right after a start no longer fail at random;
 > - no paid movies in search results;
 > - `oauth.enabled` and `oauth.refreshToken` from 1.x still work.
+>
+> To install, put the jar into Lavalink's `plugins` folder and remove `youtube-plugin` from `lavalink.plugins`,
+> otherwise Lavalink replaces it with the upstream build.
+
+### What plays today
+Songs that played for 100 seconds without a break, 6 per client, each client alone. Measured on 2026-12-29 with
+Lavalink 4.3.0 and a remote cipher server, without OAuth or a `poToken`.
+
+| Client           | Upstream 2.0.0-rc.1 | This fork | What goes wrong                                                          |
+|------------------|---------------------|-----------|--------------------------------------------------------------------------|
+| `IOS`            | 6/6                 | 6/6       |                                                                          |
+| `MWEB`           | 1/6                 | 6/6       | Upstream stops at about 0:55                                             |
+| `TV`             | 1/6                 | 6/6       | Upstream stops at about 0:55                                             |
+| `WEBEMBEDDED`    | 0/6                 | 6/6       | Upstream gets "This video is unavailable"                                |
+| `WEB`            | 1/6                 | 1/6       | Stops at about 0:55, the next client goes on from there (or use a token) |
+| `ANDROID`        | 0/6                 | 1/6       | Stops at about 0:15                                                      |
+| `TVHTML5_SIMPLY` | 1/6                 | 1/6       | 403, does not start                                                      |
+| `ANDROID_VR`     | 0/6                 | 0/6       | 403, does not start                                                      |
+| `ANDROID_MUSIC`  | 0/6                 | 0/6       | "This video requires login"                                              |
+
+YouTube changes this often, and another IP address can give other numbers. With several clients configured, the next
+one takes over when one fails. This order played 24 of 24 songs for 15 seconds:
+
+```yaml
+plugins:
+  youtube:
+    clients: [ MUSIC, IOS, ANDROID_VR, WEB, WEBEMBEDDED, TV, MWEB ]
+    clientOptions:
+      MUSIC:
+        playback: false # only for ytmsearch:
+      IOS:
+        searching: false # its search comes back empty
+```
 
 ## Table of Contents
 - [Common](#common)
