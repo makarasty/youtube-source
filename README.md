@@ -5,6 +5,16 @@ This source aims to provide robustness by leveraging multiple InnerTube clients
 for requests. Where one client fails, another will try to load the request.
 Which clients are used is entirely configurable.
 
+> [!NOTE]
+> This is a fork. The `integration` branch follows upstream `main` every night and publishes a plugin jar
+> under [Releases](https://github.com/makarasty/youtube-source/releases). On top of upstream it has:
+> - a stream that fails midway goes on from the same second instead of starting the song over;
+> - `remotePot`: tokens from a [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider),
+>   which let WEB, MWEB and WEBEMBEDDED play past the first minute (see [Using a poToken](#using-a-potoken));
+> - a working `WEBEMBEDDED` client;
+> - no paid movies in search results;
+> - `oauth.enabled` and `oauth.refreshToken` from 1.x still work.
+
 ## Table of Contents
 - [Common](#common)
   - Information about the `common` module and usage of.
@@ -302,6 +312,19 @@ plugins:
     pot:
       token: "paste your po_token here"
       visitorData: "paste your visitor_data here"
+```
+
+### Remote poToken service (this fork)
+YouTube stops a SABR stream after about 60 seconds unless it carries a `poToken` made for that video, so one
+fixed token is not enough. Run a [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider)
+and point the plugin at it. Without it, or when YouTube rejects its tokens, playback goes on with another format or client.
+
+```yaml
+plugins:
+  youtube:
+    remotePot:
+      url: "http://127.0.0.1:4416/get_pot"
+      password: "" # Optional, sent as the Authorization header.
 ```
 
 ## Using a remote cipher server
