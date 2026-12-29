@@ -224,7 +224,7 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         if (youtubeConfig != null && youtubeConfig.getOauth() != null) {
             YoutubeOauthConfig oauthConfig = youtubeConfig.getOauth();
 
-            if (oauthConfig != null) {
+            if (oauthConfig.getEnabled()) {
                 YoutubeOauth2Handler oauth2Handler = source.getOauth2Handler();
                 OauthClient initialize = oauthConfig.getInitialize();
                 int maxConsecutiveRefreshFailCount = oauthConfig.getMaxConsecutiveRefreshFailCount();
@@ -262,7 +262,12 @@ public class YoutubePluginLoader implements AudioPlayerManagerConfiguration {
         log.info("Attempting to load {} OAuth tokens for client \"{}\"", tokens.size(), client.name());
 
         for (String token : tokens) {
-            source.useOauth2(client, token);
+            try {
+                source.useOauth2(client, token);
+            } catch (RuntimeException e) {
+                // a revoked token must not keep Lavalink from starting, most clients play without one
+                log.error("Skipping an OAuth token for client \"{}\", it could not be refreshed", client.name(), e);
+            }
         }
     }
 }

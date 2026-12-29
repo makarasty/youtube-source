@@ -2,14 +2,20 @@ package dev.lavalink.youtube.plugin;
 
 import dev.lavalink.youtube.oauth.OauthClient;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class YoutubeOauthConfig {
+    private boolean enabled = true;
     private OauthClient initialize;
-    private int maxConsecutiveRefreshFailCount;
+    private int maxConsecutiveRefreshFailCount = -1; // never drop a token; 0 would drop it on the first failed refresh
     private boolean randomRotation;
     private List<String> tv;
     private List<String> vr;
+
+    public boolean getEnabled() {
+        return enabled;
+    }
 
     public OauthClient getInitialize() {
         return initialize;
@@ -29,6 +35,24 @@ public class YoutubeOauthConfig {
 
     public List<String> getVr() {
         return vr;
+    }
+
+    // Before 2.0 `enabled` and `refreshToken` sat directly under `oauth`, and the token meant the TV client.
+    // They still bind, so an application.yml written for 1.x keeps its sign-in.
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public void setRefreshToken(String refreshToken) {
+        if (refreshToken.isEmpty()) {
+            return;
+        }
+
+        if (tv == null) {
+            tv = new ArrayList<>();
+        }
+
+        tv.add(refreshToken);
     }
 
     public void setInitialize(OauthClient initialize) {
