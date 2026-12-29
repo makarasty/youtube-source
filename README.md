@@ -12,6 +12,12 @@ Which clients are used is entirely configurable.
 > - `remotePot`: tokens from a [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider),
 >   which let WEB, MWEB and WEBEMBEDDED play past the first minute (see [Using a poToken](#using-a-potoken));
 > - a working `WEBEMBEDDED` client;
+> - livestreams do not end after 35 seconds on `WEB`, `MWEB` and `WEBEMBEDDED`
+>   ([#242](https://github.com/lavalink-devs/youtube-source/issues/242));
+> - `WEB` and `MWEB` playlists have authors and lengths and do not stop at 100 tracks;
+> - `music.youtube.com/browse/MPREb_...` album links load
+>   ([#11](https://github.com/lavalink-devs/youtube-source/issues/11));
+> - `/youtube/stream` works with clients that only offer SABR for the best format;
 > - lookups right after a start no longer fail at random;
 > - no paid movies in search results;
 > - `oauth.enabled` and `oauth.refreshToken` from 1.x still work.
@@ -34,6 +40,10 @@ Lavalink 4.3.0 and a remote cipher server, without OAuth or a `poToken`.
 | `TVHTML5_SIMPLY` | 1/6                 | 1/6       | 403, does not start                                                      |
 | `ANDROID_VR`     | 0/6                 | 0/6       | 403, does not start                                                      |
 | `ANDROID_MUSIC`  | 0/6                 | 0/6       | "This video requires login"                                              |
+
+Livestreams, 5 of them for 100 seconds or more: `IOS`, `WEB`, `MWEB` and `WEBEMBEDDED` play 5/5. The last three get
+a new URL every 30 seconds, which can be heard as a short skip, so keep `IOS` before them. `TV` and `ANDROID` cannot
+play livestreams and leave them to the next client.
 
 YouTube changes this often, and another IP address can give other numbers. With several clients configured, the next
 one takes over when one fails. This order played 24 of 24 songs for 15 seconds:
