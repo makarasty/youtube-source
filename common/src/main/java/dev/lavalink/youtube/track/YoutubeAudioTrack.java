@@ -119,6 +119,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
         } catch (CannotBeLoaded e) {
           throw e;
         } catch (Exception e) {
+          rethrowInterrupt(e);
           log.debug("Client {} failed at {} ms", client.getIdentifier(), localExecutor.getPosition(), e);
           keepPosition(localExecutor);
           exceptions.add(new ClientException(e.getMessage(), client, e));
@@ -145,6 +146,15 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     }
   }
 
+  /**
+   * A stopped track interrupts its thread. Trying another stream then would play it for nobody.
+   */
+  private static void rethrowInterrupt(Exception e) throws Exception {
+    if (ExceptionTools.findDeepException(e, InterruptedException.class) != null) {
+      throw e;
+    }
+  }
+
   private void processWithClient(LocalAudioTrackExecutor localExecutor,
                                  HttpInterface httpInterface,
                                  Client client,
@@ -162,6 +172,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
         processSabr(localExecutor, httpInterface, client, formats, format);
         return;
       } catch (Exception e) {
+        rethrowInterrupt(e);
         // YouTube ends SABR streams it does not trust after about a minute. The same response often has
         // a plain itag 18 URL, which plays to the end.
         StreamFormat directFormat = formats.getBestDirectFormat();
