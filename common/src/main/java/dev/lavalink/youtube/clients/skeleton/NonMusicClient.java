@@ -411,7 +411,7 @@ public abstract class NonMusicClient implements Client {
                 }
 
                 JsonBrowser metadata = lockup.get("metadata").get("lockupMetadataViewModel");
-                JsonBrowser rows = metadata.get("metadataRows");
+                JsonBrowser rows = metadata.get("metadata").get("contentMetadataViewModel").get("metadataRows");
                 JsonBrowser overlays = lockup.get("contentImage").get("thumbnailViewModel").get("overlays");
 
                 String title = StringTools.defaultOnNullOrEmpty(metadata.get("title").get("content").text(), "Unknown track");
@@ -433,12 +433,11 @@ public abstract class NonMusicClient implements Client {
 
                 if (!overlays.isNull()) {
                     for (JsonBrowser overlay : overlays.values()) {
-                        JsonBrowser badge = overlay.get("thumbnailOverlayTimeStatusRenderer").get("text");
-                        if (!badge.isNull()) {
-                            String durText = DataFormatTools.defaultOnNull(badge.get("simpleText").text(), badge.get("runs").index(0).get("text").text());
-                            if (!DataFormatTools.isNullOrEmpty(durText)) {
+                        for (JsonBrowser badge : overlay.get("thumbnailBottomOverlayViewModel").get("badges").values()) {
+                            String durText = badge.get("thumbnailBadgeViewModel").get("text").text();
+                            // Livestreams have a badge with a word here.
+                            if (durText != null && durText.matches("\\d+(:\\d+)+")) {
                                 duration = DataFormatTools.durationTextToMillis(durText);
-                                break;
                             }
                         }
                     }

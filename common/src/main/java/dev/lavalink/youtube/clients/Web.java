@@ -219,6 +219,16 @@ public class Web extends StreamingNonMusicClient {
             videoList = contents;
         }
 
+        // Lists made of lockupViewModel items.
+        for (JsonBrowser item : videoList.values()) {
+            String token = item.get("continuationItemViewModel").get("continuationCommand").get("innertubeCommand")
+                    .get("continuationCommand").get("token").text();
+
+            if (!DataFormatTools.isNullOrEmpty(token)) {
+                return token;
+            }
+        }
+
         return videoList.values()
                 .stream()
                 .filter(item -> !item.get("continuationItemRenderer").isNull())

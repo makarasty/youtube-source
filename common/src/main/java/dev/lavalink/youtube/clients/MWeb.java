@@ -65,7 +65,7 @@ public class MWeb extends Web {
     @Override
     @NotNull
     protected JsonBrowser extractPlaylistVideoList(@NotNull JsonBrowser json) {
-        return json.get("contents")
+        JsonBrowser contents = json.get("contents")
             .get("singleColumnBrowseResultsRenderer")
             .get("tabs")
             .index(0)
@@ -75,9 +75,10 @@ public class MWeb extends Web {
             .get("contents")
             .index(0)
             .get("itemSectionRenderer")
-            .get("contents")
-            .index(0)
-            .get("playlistVideoListRenderer");
+            .get("contents");
+
+        JsonBrowser playlistVideoList = contents.index(0).get("playlistVideoListRenderer");
+        return playlistVideoList.isNull() ? contents : playlistVideoList;
     }
 
     @Override
