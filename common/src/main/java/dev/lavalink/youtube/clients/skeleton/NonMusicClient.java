@@ -136,7 +136,13 @@ public abstract class NonMusicClient implements Client {
 
         // For embedded clients, fetch and include encryptedHostFlags to avoid playback restrictions.
         if (isEmbedded()) {
-            String encryptedHostFlags = fetchEncryptedHostFlags(videoId);
+            // Both requests have to name the same visitor, otherwise the player answers "This video is unavailable".
+            String visitorData = config.getVisitorData() != null
+                ? config.getVisitorData()
+                : source.getContextFilter().getTokenTracker().getVisitorId();
+            config.withVisitorData(visitorData);
+
+            String encryptedHostFlags = fetchEncryptedHostFlags(videoId, visitorData);
             if (encryptedHostFlags != null) {
                 config.withEncryptedHostFlags(encryptedHostFlags);
             }
@@ -204,12 +210,18 @@ public abstract class NonMusicClient implements Client {
      * @return The encryptedHostFlags value, or null if not found.
      */
     @Nullable
-    protected String fetchEncryptedHostFlags(@NotNull String videoId) {
+    protected String fetchEncryptedHostFlags(@NotNull String videoId, @Nullable String visitorData) {
         String embedUrl = "https://www.youtube.com/embed/" + videoId;
 
         try (CloseableHttpClient httpClient = HttpClients.createDefault()) {
             HttpGet request = new HttpGet(embedUrl);
             request.setHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+
+            request.setHeader("Referer", "https://google.com"); // same as the embed url in the player request
+
+            if (visitorData != null) {
+                request.setHeader("X-Goog-Visitor-Id", visitorData);
+            }
 
             HttpResponse response = httpClient.execute(request);
             String html = EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
