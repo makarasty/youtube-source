@@ -5,7 +5,7 @@ name: Sync upstream
 # repo's default branch must be `integration`.
 on:
   schedule:
-    - cron: '0 1 * * *' # the server installs on Wednesdays at 05:00
+    - cron: '0 1 * * *'
   workflow_dispatch:
 
 permissions:
@@ -43,7 +43,7 @@ jobs:
     if: needs.sync.outputs.changed == 'true'
     uses: ./.github/workflows/build.yml
 
-  # A red scheduled run is easy to miss: four in a row went unnoticed in December 2026.
+  # A red scheduled run is easy to miss (four in a row in December 2026), an open issue is not.
   report:
     needs: [ sync, build ]
     if: always()
