@@ -1,6 +1,7 @@
 package dev.lavalink.youtube.plugin;
 
 import com.sedmelluq.discord.lavaplayer.player.AudioPlayerManager;
+import com.sedmelluq.discord.lavaplayer.tools.Units;
 import com.sedmelluq.discord.lavaplayer.tools.io.HttpInterface;
 import com.sedmelluq.discord.lavaplayer.track.AudioItem;
 import com.sedmelluq.discord.lavaplayer.track.AudioTrack;
@@ -14,6 +15,7 @@ import dev.lavalink.youtube.oauth.OauthClient;
 import dev.lavalink.youtube.oauth.OauthConstants;
 import dev.lavalink.youtube.oauth.OauthToken;
 import dev.lavalink.youtube.plugin.rest.MinimalConfigRequest;
+import dev.lavalink.youtube.track.YoutubeAudioTrack;
 import dev.lavalink.youtube.track.YoutubePersistentHttpStream;
 import dev.lavalink.youtube.track.format.StreamFormat;
 import dev.lavalink.youtube.track.format.TrackFormats;
@@ -127,9 +129,9 @@ public class YoutubeRestHandler {
             StreamFormat selectedFormat;
 
             if (itag == null) {
-                selectedFormat = formats.getBestFormat();
+                selectedFormat = formats.getBestDirectFormat(); // SABR formats have no URL to stream from
             } else {
-                selectedFormat = formats.getFormats().stream().filter(fmt -> fmt.getItag() == itag).findFirst()
+                selectedFormat = formats.getFormats().stream().filter(fmt -> fmt.getItag() == itag && !fmt.isSabr()).findFirst()
                     .orElse(null);
             }
 
@@ -146,7 +148,13 @@ public class YoutubeRestHandler {
                 transformed = client.transformPlaybackUri(selectedFormat.getUrl(), resolved);
             }
 
-            YoutubePersistentHttpStream httpStream = new YoutubePersistentHttpStream(httpInterface, transformed, selectedFormat.getContentLength());
+            long contentLength = selectedFormat.getContentLength();
+
+            if (contentLength == Units.CONTENT_LENGTH_UNKNOWN) {
+                contentLength = YoutubeAudioTrack.probeContentLength(httpInterface, transformed); // itag 18
+            }
+
+            YoutubePersistentHttpStream httpStream = new YoutubePersistentHttpStream(httpInterface, transformed, contentLength);
 
             boolean streamValidated = false;
 
@@ -183,8 +191,11 @@ public class YoutubeRestHandler {
             };
 
             ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
-                .contentLength(selectedFormat.getContentLength())
                 .contentType(MediaType.parseMediaType(selectedFormat.getType().getMimeType()));
+
+            if (contentLength != Units.CONTENT_LENGTH_UNKNOWN) {
+                builder.contentLength(contentLength);
+            }
 
             if (includeMetadata) {
                 String extension = selectedFormat.getInfo() != null ? selectedFormat.getInfo().extension : null;
