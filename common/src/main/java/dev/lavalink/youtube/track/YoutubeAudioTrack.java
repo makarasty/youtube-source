@@ -57,6 +57,7 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
   private static final Logger log = LoggerFactory.getLogger(YoutubeAudioTrack.class);
 
   private final YoutubeAudioSourceManager sourceManager;
+  private volatile long seekTarget;
 
   /**
    * @param trackInfo Track info
@@ -134,14 +135,22 @@ public class YoutubeAudioTrack extends DelegatedAudioTrack {
     }
   }
 
+  @Override
+  public void setPosition(long position) {
+    seekTarget = position;
+    super.setPosition(position);
+  }
+
   /**
    * A new stream starts at 0, so without this a track that fails midway would start over for the listener.
    * Does nothing for livestreams, which are not seekable.
    */
-  private static void keepPosition(LocalAudioTrackExecutor localExecutor) {
-    long position = localExecutor.getPosition();
+  private void keepPosition(LocalAudioTrackExecutor localExecutor) {
+    // Until the first frame after a seek arrives, the executor still reports the position before that seek.
+    long position = localExecutor.getAudioBuffer().hasClearOnInsert() ? seekTarget : localExecutor.getPosition();
 
     if (position > 0) {
+      seekTarget = position;
       localExecutor.setPosition(position);
     }
   }
