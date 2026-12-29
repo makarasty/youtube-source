@@ -1,0 +1,65 @@
+name: Sync upstream
+# Every night: merge lavalink-devs/youtube-source main into integration and, if that brought
+# anything new, build and publish a release. When the merge conflicts or the build fails, nothing
+# is published and an issue is opened. Schedules only run from the default branch, so the
+# repo's default branch must be `integration`.
+on:
+  schedule:
+    - cron: '0 1 * * *' # the server installs on Wednesdays at 05:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.merge.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: integration
+          fetch-depth: 0
+
+      - id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch https://github.com/lavalink-devs/youtube-source.git main
+          before=$(git rev-parse HEAD)
+          git merge --no-edit FETCH_HEAD
+          if [ "$(git rev-parse HEAD)" = "$before" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git push origin HEAD:integration
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # A push made with GITHUB_TOKEN does not trigger build.yml, so call it directly.
+  build:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    uses: ./.github/workflows/build.yml
+
+  # A red scheduled run is easy to miss: four in a row went unnoticed in December 2026.
+  report:
+    needs: [ sync, build ]
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Upstream sync is broken
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      FAILED: ${{ contains(needs.*.result, 'failure') }}
+    steps:
+      - run: |
+          open=$(gh issue list --state open --search "$TITLE in:title" --json number -q '.[0].number')
+          if [ "$FAILED" = true ] && [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" \
+              --body "The nightly merge of upstream failed, no new builds come out until it is fixed: $RUN"
+          elif [ "$FAILED" = false ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "Works again: $RUN"
+          fi
