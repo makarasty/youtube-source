@@ -20,6 +20,7 @@ Which clients are used is entirely configurable.
 > - `/youtube/stream` works with clients that only offer SABR for the best format;
 > - `IOS` and `ANDROID` play while the remote cipher server is down;
 > - lookups right after a start no longer fail at random;
+> - a song after a long one starts at once where the network drops idle connections without a word;
 > - no paid movies in search results;
 > - `oauth.enabled` and `oauth.refreshToken` from 1.x still work.
 >

@@ -50,6 +50,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -157,6 +158,9 @@ public class YoutubeAudioSourceManager implements AudioSourceManager {
     public YoutubeAudioSourceManager(@NotNull YoutubeSourceOptions options,
                                      @NotNull Client... clients) {
         this.httpInterfaceManager = HttpClientTools.createCookielessThreadLocalManager();
+        // Some networks drop an idle connection without telling either side. The next song then sent its
+        // request into the dead one and stayed silent until the read timed out (2026-12-29: 6 s before most songs).
+        this.httpInterfaceManager.configureBuilder(builder -> builder.evictIdleConnections(30, TimeUnit.SECONDS));
         this.allowSearch = options.isAllowSearch();
         this.allowDirectVideoIds = options.isAllowDirectVideoIds();
         this.allowDirectPlaylistIds = options.isAllowDirectPlaylistIds();
